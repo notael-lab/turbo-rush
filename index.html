@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0e0f16">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="Turbo Rush: corse arcade con visuale dall'alto. Gara singola, Gran Premio e Sfida Fantasma.">
+<title>Turbo Rush</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Russo+One&family=Rubik:wght@500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="backdrop"></div>
+
+<div id="ui">
+  <!-- MENU PRINCIPALE -->
+  <section class="screen" id="scr-main">
+    <div class="logo"><span class="l1">TURBO</span><span class="l2">RUSH</span><span class="tag">corse arcade dall'alto</span></div>
+    <nav class="menu-col">
+      <button class="btn primary big" data-act="quick">▶ Gioca subito</button>
+      <button class="btn" data-act="single"><b>Gara singola</b><small>Scegli auto e circuito</small></button>
+      <button class="btn" data-act="gp"><b>Gran Premio</b><small>Più circuiti, classifica a punti</small></button>
+      <button class="btn" data-act="ghost"><b>Sfida fantasma</b><small>Batti il tuo giro migliore</small></button>
+      <div class="row">
+        <button class="btn small" data-act="options">⚙ Opzioni</button>
+        <button class="btn small" data-act="help">? Comandi</button>
+        <button class="btn small" data-act="fullscreen" id="btn-fs">⛶ Schermo intero</button>
+      </div>
+    </nav>
+  </section>
+
+  <!-- SCELTA AUTO -->
+  <section class="screen" id="scr-car">
+    <header class="bar"><button class="btn small back" data-act="back">◀ Indietro</button><h2>Scegli l'auto</h2><span class="sub" id="car-sub"></span></header>
+    <div class="grid cars" id="car-grid"></div>
+  </section>
+
+  <!-- SCELTA PISTA -->
+  <section class="screen" id="scr-track">
+    <header class="bar"><button class="btn small back" data-act="back">◀ Indietro</button><h2 id="track-title">Scegli il circuito</h2></header>
+    <div class="opts" id="track-opts"></div>
+    <div class="grid tracks" id="track-grid"></div>
+  </section>
+
+  <!-- SCELTA COPPA -->
+  <section class="screen" id="scr-cup">
+    <header class="bar"><button class="btn small back" data-act="back">◀ Indietro</button><h2>Gran Premio</h2></header>
+    <div class="opts" id="cup-opts"></div>
+    <div class="grid cups" id="cup-grid"></div>
+  </section>
+
+  <!-- RISULTATI -->
+  <section class="screen" id="scr-results">
+    <div class="panel">
+      <h2 id="res-title">Risultati</h2>
+      <p class="sub" id="res-sub"></p>
+      <div class="table-wrap"><table id="res-table"></table></div>
+      <div class="row actions" id="res-actions"></div>
+    </div>
+  </section>
+
+  <!-- PAUSA -->
+  <section class="screen" id="scr-pause">
+    <div class="panel narrow">
+      <h2>Pausa</h2>
+      <p class="sub" id="pause-sub"></p>
+      <nav class="menu-col">
+        <button class="btn primary" data-act="resume">Riprendi</button>
+        <button class="btn" data-act="restart">Ricomincia gara</button>
+        <button class="btn" data-act="options">Opzioni</button>
+        <button class="btn" data-act="quit">Esci al menu</button>
+      </nav>
+    </div>
+  </section>
+
+  <!-- OPZIONI -->
+  <section class="screen" id="scr-options">
+    <div class="panel narrow">
+      <h2>Opzioni</h2>
+      <div class="opt-list" id="opt-list"></div>
+      <div class="row actions"><button class="btn primary" data-act="back">Fatto</button></div>
+    </div>
+  </section>
+
+  <!-- COMANDI -->
+  <section class="screen" id="scr-help">
+    <div class="panel">
+      <h2>Comandi</h2>
+      <div class="help">
+        <div><h3>⌨ Tastiera</h3>
+          <p><kbd>↑</kbd>/<kbd>W</kbd> accelera · <kbd>↓</kbd>/<kbd>S</kbd> frena e retro</p>
+          <p><kbd>←</kbd><kbd>→</kbd>/<kbd>A</kbd><kbd>D</kbd> sterza · <kbd>Spazio</kbd> freno a mano (derapata)</p>
+          <p><kbd>R</kbd> riposiziona l'auto · <kbd>Esc</kbd>/<kbd>P</kbd> pausa</p></div>
+        <div><h3>🎮 Gamepad</h3>
+          <p>Levetta sinistra o croce: sterzo · <b>RT</b>/<b>A</b> accelera · <b>LT</b>/<b>B</b> frena</p>
+          <p><b>X</b>/<b>RB</b> derapata · <b>Y</b> riposiziona · <b>Start</b> pausa</p></div>
+        <div><h3>📱 Touch</h3>
+          <p>A sinistra ◀ ▶ per sterzare, a destra freno e derapata.</p>
+          <p>L'acceleratore è automatico (puoi disattivarlo dalle opzioni).</p></div>
+        <div><h3>💡 Suggerimenti</h3>
+          <p>Le pedane <span style="color:#29e7ff">turbo</span> danno una spinta. Evita olio, fango e rocce.</p>
+          <p>Fuori pista rallenti: i fuoristrada (4x4, Buggy) ne soffrono meno.</p></div>
+      </div>
+      <div class="row actions"><button class="btn primary" data-act="back">Ho capito</button></div>
+    </div>
+  </section>
+</div>
+
+<!-- HUD DI GARA -->
+<div id="hud" hidden>
+  <div class="hud-tl">
+    <div class="pos"><span id="hud-pos">1</span><small id="hud-of">/6</small></div>
+    <div class="lap">GIRO <span id="hud-lap">1/3</span></div>
+  </div>
+  <div class="hud-tc">
+    <div class="time" id="hud-time">0:00.000</div>
+    <div class="best" id="hud-best"></div>
+  </div>
+  <div class="hud-tr">
+    <button class="hbtn" id="btn-reset" title="Riposiziona (R)">↺</button>
+    <button class="hbtn" id="btn-pause" title="Pausa (Esc)">❚❚</button>
+  </div>
+  <canvas id="minimap" width="300" height="220"></canvas>
+  <div class="speed"><span id="hud-speed">0</span><small>km/h</small></div>
+  <div class="msg" id="hud-msg"></div>
+  <div class="count" id="hud-count"></div>
+  <div class="standings" id="hud-standings"></div>
+</div>
+
+<!-- COMANDI TOUCH -->
+<div id="touch" hidden>
+  <div class="tzone tleft">
+    <div class="tb" data-k="left">◀</div>
+    <div class="tb" data-k="right">▶</div>
+  </div>
+  <div class="tzone tright">
+    <div class="tb small" data-k="drift">DRIFT</div>
+    <div class="tb" data-k="brake">FRENO</div>
+    <div class="tb gas" data-k="gas">GAS</div>
+  </div>
+</div>
+
+<div id="rotate-hint">Ruota il telefono in orizzontale per vedere più pista ↻</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
