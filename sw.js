@@ -1,5 +1,5 @@
 // Cache offline: il gioco funziona anche senza rete dopo la prima visita.
-const CACHE = 'turbo-rush-v3';
+const CACHE = 'turbo-rush-v4';
 const FILES = ['./', 'index.html', 'css/style.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'js/main.js', 'js/tracks.js', 'js/cars.js', 'js/physics.js', 'js/ai.js', 'js/race.js', 'js/render.js', 'js/input.js', 'js/audio.js', 'js/storage.js', 'js/util.js'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });

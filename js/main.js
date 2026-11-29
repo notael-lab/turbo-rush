@@ -17,7 +17,7 @@ const DRIVERS = ['Vortex', 'Luna', 'Rocco', 'Mika', 'Zara', 'Bruno', 'Kira', 'Da
 const FIELD = 6;
 
 const settings = Object.assign(
-  { sound: true, vibration: true, autoGas: true, touch: 'auto', quality: 'high', laps: 3, ghostLaps: 5, difficulty: 1, car: null, liveries: {}, races: 0 },
+  { sound: true, vibration: true, autoGas: true, touch: 'auto', steer: 'touch', tiltRange: 24, tiltInvert: false, quality: 'high', laps: 3, ghostLaps: 5, difficulty: 1, car: null, liveries: {}, races: 0 },
   load('settings', {}),
 );
 const saveSettings = () => save('settings', settings);
@@ -199,10 +199,10 @@ function segOption(label, options, value, onChange) {
   const box = document.createElement('div'); box.className = 'opts-btns';
   for (const [text, v] of options) {
     const b = document.createElement('button');
-    b.textContent = text; if (v === value) b.classList.add('on');
+    b.textContent = text; b.dataset.v = String(v); if (v === value) b.classList.add('on');
     b.addEventListener('click', () => {
       box.querySelectorAll('button').forEach((x) => x.classList.remove('on'));
-      b.classList.add('on'); onChange(v); saveSettings();
+      b.classList.add('on'); onChange(v, [...box.querySelectorAll('button')]); saveSettings();
     });
     box.append(b);
   }
@@ -324,6 +324,7 @@ function startRace(cfg) {
     entrants: cfg.entrants.map((e) => ({ ...e, ref: e, ai: makeAI(e.isPlayer ? 2 : cfg.difficulty) })),
   });
   if (race.player) sound.setCar(race.player.spec.type);
+  if (settings.steer === 'tilt') input.enableTilt().then(() => input.calibrateTilt());
   app.race = race; app.paused = false; app.stack = []; app.resultsShown = false; app.hudCache = {};
   app.prevRecord = bestLap(track.id)?.time ?? null;
   app.prevGhost = ghost ? ghost.time : null;
@@ -339,7 +340,7 @@ function startRace(cfg) {
   updateTouchVisibility();
   settings.races++; saveSettings();
   if (settings.races <= 3) {
-    const hint = input.lastDevice === 'touch' ? 'Tocca a sinistra o a destra per sterzare' : input.lastDevice === 'pad' ? 'RT accelera · levetta sterza' : '↑ accelera · ← → sterza · Spazio derapa';
+    const hint = input.lastDevice === 'touch' ? (settings.steer === 'tilt' ? 'Inclina il telefono come un volante' : 'Tocca a sinistra o a destra per sterzare') : input.lastDevice === 'pad' ? 'RT accelera · levetta sterza' : '↑ accelera · ← → sterza · Spazio derapa';
     showMsg(cfg.mode === 'ghost' ? 'SFIDA FANTASMA' : track.name, hint, 3);
   } else showMsg(track.name, cfg.mode === 'ghost' ? (ghost ? `Fantasma: ${fmtTime(ghost.time)}` : 'Imposta il primo tempo!') : `${cfg.laps} ${cfg.laps === 1 ? 'giro' : 'giri'}`, 2.6);
 }
@@ -353,6 +354,7 @@ function pauseGame() {
 }
 function resume() {
   app.paused = false; app.stack = []; app.acc = 0;
+  input.calibrateTilt();
   hideScreens();
 }
 function quitToMenu() {
@@ -414,6 +416,7 @@ function updateHUD(race, dt) {
     }
   }
   if (p.wrongT > 1 && msgTimer <= 0) showMsg('CONTROMANO!', 'Gira l\'auto', 0.6);
+  if (input.tilt && input.touchMode) $('#tilt-dot').style.transform = `translateX(${(input.state.steer * 50).toFixed(1)}%)`;
   if (++miniFrame % 2 === 0) renderer.drawMinimap($('#minimap').getContext('2d'), race);
 }
 
@@ -424,7 +427,7 @@ function handleEvents(race, audible) {
   for (const e of race.events) {
     switch (e.type) {
       case 'beep': if (audible) { sound.play('beep'); showCount(String(e.n)); } break;
-      case 'go': if (audible) { sound.play('go'); showCount('VIA!'); } break;
+      case 'go': if (audible) { sound.play('go'); showCount('VIA!'); input.calibrateTilt(); } break;
       case 'wall':
         if (renderer.inView(e.x, e.y, 50)) renderer.sparks(e.x, e.y, e.power);
         if (audible && e.car === p) { sound.play('wall', e.power); renderer.addShake(e.power / 70); vibrate(Math.min(60, e.power / 6)); input.rumble(Math.min(1, e.power / 400), 120); }
@@ -573,6 +576,30 @@ function openOptions() {
   L.append(segOption('Audio', yn, settings.sound, (v) => { settings.sound = v; sound.setEnabled(v); }));
   L.append(segOption('Vibrazione', yn, settings.vibration, (v) => { settings.vibration = v; input.vibrate = v; }));
   L.append(segOption('Comandi touch', [['Auto', 'auto'], ['Sempre', 'on'], ['Mai', 'off']], settings.touch, (v) => { settings.touch = v; updateTouchVisibility(); }));
+  const tiltNote = document.createElement('p');
+  tiltNote.className = 'sub'; tiltNote.style.margin = '-4px 0 0'; tiltNote.style.fontSize = '13px';
+  const tiltOpts = document.createElement('div'); tiltOpts.className = 'opt-list';
+  const refreshTilt = () => {
+    tiltOpts.style.display = settings.steer === 'tilt' ? '' : 'none';
+    tiltNote.textContent = settings.steer === 'tilt' ? 'Tieni il telefono in orizzontale come un volante. La posizione al "VIA!" diventa il centro.' : '';
+  };
+  L.append(segOption('Sterzo touch', [['Tocco', 'touch'], ['Inclinazione', 'tilt']], settings.steer, async (v, btns) => {
+    if (v === 'tilt') {
+      const ok = await input.enableTilt();
+      if (!ok) {
+        settings.steer = 'touch'; saveSettings();
+        btns.forEach((b) => b.classList.toggle('on', b.dataset.v === 'touch'));
+        tiltNote.textContent = 'Sensore di movimento non disponibile o permesso negato su questo dispositivo.';
+        return;
+      }
+    }
+    settings.steer = v; saveSettings(); updateTouchVisibility(); refreshTilt();
+  }));
+  L.append(tiltNote);
+  tiltOpts.append(segOption('Sensibilità', [['Bassa', 34], ['Media', 24], ['Alta', 16]], settings.tiltRange, (v) => { settings.tiltRange = v; updateTouchVisibility(); }));
+  tiltOpts.append(segOption('Inverti inclinazione', yn, settings.tiltInvert, (v) => { settings.tiltInvert = v; updateTouchVisibility(); }));
+  L.append(tiltOpts);
+  refreshTilt();
   L.append(segOption('Gas automatico (touch)', yn, settings.autoGas, (v) => { settings.autoGas = v; updateTouchVisibility(); }));
   L.append(segOption('Grafica', [['Alta', 'high'], ['Leggera', 'low']], settings.quality, (v) => { settings.quality = v; renderer.quality = v; renderer.resize(); }));
   const reset = document.createElement('button');
@@ -592,6 +619,8 @@ function updateTouchVisibility() {
   document.body.classList.toggle('touch', on);
   document.body.classList.toggle('autogas', on && settings.autoGas);
   input.touchMode = on; input.autoGas = settings.autoGas;
+  input.tilt = settings.steer === 'tilt'; input.tiltRange = settings.tiltRange; input.tiltInvert = settings.tiltInvert;
+  document.body.classList.toggle('tilt', on && settings.steer === 'tilt');
   $('#touch').hidden = !(on && app.race && !app.screen);
 }
 
@@ -676,4 +705,4 @@ show('main', { push: false });
 requestAnimationFrame(frame);
 
 // esposto per i test automatici
-window.__turbo = { app, settings, startRace, quickRace, autopilot: false };
+window.__turbo = { app, settings, input, startRace, quickRace, autopilot: false };
