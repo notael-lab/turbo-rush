@@ -345,7 +345,6 @@ export class Renderer {
     const dpr = Math.min(window.devicePixelRatio || 1, this.quality === 'high' ? 2 : 1);
     this.dpr = dpr; this.w = window.innerWidth; this.h = window.innerHeight;
     this.c.width = Math.round(this.w * dpr); this.c.height = Math.round(this.h * dpr);
-    this.c.style.width = this.w + 'px'; this.c.style.height = this.h + 'px';
     this.light.width = Math.ceil(this.w / 2); this.light.height = Math.ceil(this.h / 2);
     this.baseZoom = clamp(Math.sqrt(this.w * this.h) / 540, 0.75, 2.6);
   }
@@ -374,7 +373,13 @@ export class Renderer {
   }
   addShake(v) { this.shake = Math.min(14, this.shake + v); }
 
+  // su mobile l'evento di resize dopo una rotazione può arrivare prima delle nuove misure:
+  // controlliamo a ogni fotogramma e ridimensioniamo appena cambiano
+  checkSize() {
+    if (window.innerWidth !== this.w || window.innerHeight !== this.h) this.resize();
+  }
   render(race, dt, focus) {
+    this.checkSize();
     const ctx = this.ctx, tr = this.track, th = this.theme, cam = this.cam;
     this.time += dt;
     if (focus) this.follow(focus, dt);

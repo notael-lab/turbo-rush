@@ -664,7 +664,8 @@ function frame(now) {
 }
 
 window.addEventListener('resize', () => renderer.resize());
-window.addEventListener('orientationchange', () => setTimeout(() => renderer.resize(), 200));
+window.addEventListener('orientationchange', () => [100, 300, 700].forEach((ms) => setTimeout(() => renderer.resize(), ms)));
+if (window.visualViewport) window.visualViewport.addEventListener('resize', () => renderer.resize());
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
