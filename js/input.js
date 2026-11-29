@@ -18,6 +18,8 @@ export class Input {
     this.padPrev = {};
     this.padRepeat = { dir: null, t: 0 };
     this.lastDevice = 'kb';
+    this.steerMode = 'halves'; // 'halves' | 'drag'
+    this.drag = { active: false, ax: 0, ay: 0, x: 0, y: 0, steer: 0, brake: false, drift: false, R: 60 };
     this.state = { steer: 0, throttle: 0, brake: 0, handbrake: false };
     window.addEventListener('keydown', (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -46,19 +48,62 @@ export class Input {
       if (el && root.contains(el)) return e.clientX < window.innerWidth / 2 ? 'left' : 'right';
       return null;
     };
+    /* --- modalità "trascina": un dito accelera e sterza, un secondo dito derapa --- */
+    const D = this.drag;
+    let driveId = null;
+    const drifters = new Map(); // pointerId -> {x, y}
+    const dragDown = (e) => {
+      e.preventDefault(); this.lastDevice = 'touch';
+      if (driveId === null) {
+        driveId = e.pointerId;
+        D.R = Math.max(46, Math.min(80, Math.min(window.innerWidth, window.innerHeight) * 0.12));
+        Object.assign(D, { active: true, ax: e.clientX, ay: e.clientY, x: e.clientX, y: e.clientY, steer: 0, brake: false });
+      } else drifters.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      D.drift = drifters.size > 0;
+    };
+    const dragMove = (e) => {
+      if (e.pointerId !== driveId) { if (drifters.has(e.pointerId)) drifters.set(e.pointerId, { x: e.clientX, y: e.clientY }); return; }
+      const R = D.R;
+      D.x = e.clientX; D.y = e.clientY;
+      // oltre la sterzata piena il centro segue il dito: basta tornare indietro di poco per raddrizzare
+      let dx = D.x - D.ax;
+      if (Math.abs(dx) > R) { D.ax = D.x - Math.sign(dx) * R; dx = Math.sign(dx) * R; }
+      let dy = D.y - D.ay;
+      if (dy > R * 1.6) { D.ay = D.y - R * 1.6; dy = R * 1.6; }
+      if (dy < -R * 0.6) { D.ay = D.y + R * 0.6; dy = -R * 0.6; }
+      const n = dx / R, dead = 0.06;
+      D.steer = Math.abs(n) < dead ? 0 : Math.sign(n) * Math.pow((Math.abs(n) - dead) / (1 - dead), 1.15);
+      D.brake = D.brake ? dy > R * 0.6 : dy > R * 0.85;
+    };
+    const dragUp = (e) => {
+      if (e.pointerId === driveId) {
+        driveId = null;
+        // se resta un altro dito sullo schermo diventa lui il "volante"
+        const next = drifters.entries().next().value;
+        if (next) {
+          const [id, p] = next; drifters.delete(id); driveId = id;
+          Object.assign(D, { ax: p.x, ay: p.y, x: p.x, y: p.y, steer: 0, brake: false });
+        } else Object.assign(D, { active: false, steer: 0, brake: false });
+      } else drifters.delete(e.pointerId);
+      D.drift = drifters.size > 0;
+    };
+    this.resetDrag = () => { driveId = null; drifters.clear(); Object.assign(D, { active: false, steer: 0, brake: false, drift: false }); };
+
     root.addEventListener('pointerdown', (e) => {
+      if (this.steerMode === 'drag') return dragDown(e);
       const k = hit(e); if (!k) return;
       e.preventDefault(); this.lastDevice = 'touch';
       ptr.set(e.pointerId, k); upd();
       if (navigator.vibrate && this.vibrate) navigator.vibrate(8);
     });
     root.addEventListener('pointermove', (e) => {
+      if (this.steerMode === 'drag') return dragMove(e);
       if (!ptr.has(e.pointerId)) return;
       const k = hit(e);
       if (k) ptr.set(e.pointerId, k);
       upd();
     });
-    const end = (e) => { if (ptr.delete(e.pointerId)) upd(); };
+    const end = (e) => { if (this.steerMode === 'drag' || driveId !== null || drifters.size) dragUp(e); if (ptr.delete(e.pointerId)) upd(); };
     root.addEventListener('pointerup', end);
     root.addEventListener('pointercancel', end);
     root.addEventListener('lostpointercapture', end);
@@ -76,7 +121,13 @@ export class Input {
     let thr = K.has('ArrowUp') || K.has('KeyW') || T.has('gas') ? 1 : 0;
     let brk = K.has('ArrowDown') || K.has('KeyS') || T.has('brake') ? 1 : 0;
     let hb = K.has('Space') || K.has('ShiftLeft') || K.has('ShiftRight') || T.has('drift');
-    if (this.touchMode && this.autoGas && this.lastDevice === 'touch' && !brk) thr = 1;
+    if (this.touchMode && this.steerMode === 'drag') {
+      const D = this.drag;
+      if (Math.abs(D.steer) > Math.abs(steer)) steer = D.steer;
+      if (D.active && !D.brake) thr = 1;
+      if (D.brake) brk = 1;
+      if (D.drift) hb = true;
+    } else if (this.touchMode && this.autoGas && this.lastDevice === 'touch' && !brk) thr = 1;
 
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     for (const p of pads) {

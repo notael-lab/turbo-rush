@@ -17,7 +17,7 @@ const DRIVERS = ['Vortex', 'Luna', 'Rocco', 'Mika', 'Zara', 'Bruno', 'Kira', 'Da
 const FIELD = 6;
 
 const settings = Object.assign(
-  { sound: true, vibration: true, autoGas: true, touch: 'auto', quality: 'high', laps: 3, ghostLaps: 5, difficulty: 1, car: null, liveries: {}, races: 0 },
+  { sound: true, vibration: true, autoGas: true, touch: 'auto', steer: 'halves', quality: 'high', laps: 3, ghostLaps: 5, difficulty: 1, car: null, liveries: {}, races: 0 },
   load('settings', {}),
 );
 const saveSettings = () => save('settings', settings);
@@ -339,7 +339,7 @@ function startRace(cfg) {
   updateTouchVisibility();
   settings.races++; saveSettings();
   if (settings.races <= 3) {
-    const hint = input.lastDevice === 'touch' ? 'Tocca a sinistra o a destra per sterzare' : input.lastDevice === 'pad' ? 'RT accelera · levetta sterza' : '↑ accelera · ← → sterza · Spazio derapa';
+    const hint = input.lastDevice === 'touch' ? (settings.steer === 'drag' ? 'Tieni il dito giù e trascina per sterzare (meglio in basso)' : 'Tocca a sinistra o a destra per sterzare') : input.lastDevice === 'pad' ? 'RT accelera · levetta sterza' : '↑ accelera · ← → sterza · Spazio derapa';
     showMsg(cfg.mode === 'ghost' ? 'SFIDA FANTASMA' : track.name, hint, 3);
   } else showMsg(track.name, cfg.mode === 'ghost' ? (ghost ? `Fantasma: ${fmtTime(ghost.time)}` : 'Imposta il primo tempo!') : `${cfg.laps} ${cfg.laps === 1 ? 'giro' : 'giri'}`, 2.6);
 }
@@ -414,7 +414,23 @@ function updateHUD(race, dt) {
     }
   }
   if (p.wrongT > 1 && msgTimer <= 0) showMsg('CONTROMANO!', 'Gira l\'auto', 0.6);
+  if (input.steerMode === 'drag' && input.touchMode) updateDragUI();
   if (++miniFrame % 2 === 0) renderer.drawMinimap($('#minimap').getContext('2d'), race);
+}
+
+const dragUI = $('#drag-ui');
+function updateDragUI() {
+  const D = input.drag;
+  dragUI.classList.toggle('on', D.active);
+  if (!D.active) return;
+  dragUI.style.transform = `translate(${D.ax}px, ${D.ay}px)`;
+  dragUI.style.setProperty('--r', D.R + 'px');
+  const kx = D.x - D.ax, ky = Math.max(-D.R * 0.6, Math.min(D.R * 1.6, D.y - D.ay));
+  dragUI.querySelector('.knob').style.transform = `translate(${kx}px, ${ky}px)`;
+  dragUI.classList.toggle('brake', D.brake);
+  dragUI.classList.toggle('drift', D.drift);
+  const lbl = D.brake ? 'FRENO' : D.drift ? 'DRIFT' : 'GAS';
+  setText('drag-lbl', lbl);
 }
 
 function vibrate(ms) { if (settings.vibration && navigator.vibrate && input.lastDevice === 'touch') navigator.vibrate(ms); }
@@ -573,6 +589,14 @@ function openOptions() {
   L.append(segOption('Audio', yn, settings.sound, (v) => { settings.sound = v; sound.setEnabled(v); }));
   L.append(segOption('Vibrazione', yn, settings.vibration, (v) => { settings.vibration = v; input.vibrate = v; }));
   L.append(segOption('Comandi touch', [['Auto', 'auto'], ['Sempre', 'on'], ['Mai', 'off']], settings.touch, (v) => { settings.touch = v; updateTouchVisibility(); }));
+  const steerNote = document.createElement('p');
+  steerNote.className = 'sub'; steerNote.style.cssText = 'margin:-4px 0 0;font-size:13px';
+  const noteFor = (v) => (v === 'drag'
+    ? 'Appoggia un dito per accelerare, trascinalo a destra/sinistra per sterzare e in giù per frenare. Un secondo dito fa derapare.'
+    : 'Tieni premuta la metà sinistra o destra dello schermo per sterzare.');
+  steerNote.textContent = noteFor(settings.steer);
+  L.append(segOption('Sterzo touch', [['Metà schermo', 'halves'], ['Trascina', 'drag']], settings.steer, (v) => { settings.steer = v; steerNote.textContent = noteFor(v); updateTouchVisibility(); }));
+  L.append(steerNote);
   L.append(segOption('Gas automatico (touch)', yn, settings.autoGas, (v) => { settings.autoGas = v; updateTouchVisibility(); }));
   L.append(segOption('Grafica', [['Alta', 'high'], ['Leggera', 'low']], settings.quality, (v) => { settings.quality = v; renderer.quality = v; renderer.resize(); }));
   const reset = document.createElement('button');
@@ -592,6 +616,9 @@ function updateTouchVisibility() {
   document.body.classList.toggle('touch', on);
   document.body.classList.toggle('autogas', on && settings.autoGas);
   input.touchMode = on; input.autoGas = settings.autoGas;
+  input.steerMode = settings.steer;
+  document.body.classList.toggle('drag', on && settings.steer === 'drag');
+  if (input.resetDrag && (!app.race || app.screen)) input.resetDrag();
   $('#touch').hidden = !(on && app.race && !app.screen);
 }
 
@@ -676,4 +703,4 @@ show('main', { push: false });
 requestAnimationFrame(frame);
 
 // esposto per i test automatici
-window.__turbo = { app, settings, startRace, quickRace, autopilot: false };
+window.__turbo = { app, settings, input, startRace, quickRace, autopilot: false };

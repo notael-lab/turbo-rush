@@ -209,3 +209,16 @@ body.touch .standings { display: none; }
   .hbtn { width: 40px; height: 40px; }
 }
 @media (prefers-reduced-motion: reduce) { .screen.active, .msg.show { animation: none; } }
+
+/* sterzo "trascina" */
+body.drag .side span, body.drag .tzone { display: none; }
+#drag-ui { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; opacity: 0; transition: opacity .12s; --r: 60px; }
+#drag-ui.on { opacity: 1; }
+#drag-ui .ring { position: absolute; left: calc(var(--r) * -1); top: calc(var(--r) * -1); width: calc(var(--r) * 2); height: calc(var(--r) * 2); border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, .35); background: radial-gradient(circle, rgba(255, 255, 255, .06), rgba(255, 255, 255, .14)); }
+#drag-ui .ring::before, #drag-ui .ring::after { content: ''; position: absolute; top: 50%; width: 10px; height: 2px; margin-top: -1px; background: rgba(255, 255, 255, .5); }
+#drag-ui .ring::before { left: 6px; } #drag-ui .ring::after { right: 6px; }
+#drag-ui .knob { position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border-radius: 50%; background: rgba(69, 224, 138, .75); border: 2px solid rgba(255, 255, 255, .8); box-shadow: 0 0 14px rgba(69, 224, 138, .6); }
+#drag-ui.brake .knob { background: rgba(255, 61, 90, .8); box-shadow: 0 0 14px rgba(255, 61, 90, .6); }
+#drag-ui.drift .knob { background: rgba(255, 183, 3, .85); box-shadow: 0 0 14px rgba(255, 183, 3, .6); }
+#drag-ui .lbl { position: absolute; left: -40px; width: 80px; top: calc(var(--r) * -1 - 24px); text-align: center; font-family: var(--display); font-size: 13px; color: rgba(255, 255, 255, .85); text-shadow: 0 1px 3px #000; }
