@@ -38,10 +38,13 @@ export class Input {
       this.touchKeys = new Set(ptr.values());
       root.querySelectorAll('[data-k]').forEach((b) => b.classList.toggle('on', this.touchKeys.has(b.dataset.k)));
     };
+    // i pulsanti hanno la precedenza; altrove conta la metà dello schermo toccata
     const hit = (e) => {
       const el = document.elementFromPoint(e.clientX, e.clientY);
       const b = el && el.closest && el.closest('[data-k]');
-      return b && root.contains(b) ? b.dataset.k : null;
+      if (b && root.contains(b)) return b.dataset.k;
+      if (el && root.contains(el)) return e.clientX < window.innerWidth / 2 ? 'left' : 'right';
+      return null;
     };
     root.addEventListener('pointerdown', (e) => {
       const k = hit(e); if (!k) return;

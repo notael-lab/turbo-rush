@@ -323,6 +323,7 @@ function startRace(cfg) {
     track, laps: cfg.laps, mode: cfg.mode, difficulty: cfg.difficulty, ghost,
     entrants: cfg.entrants.map((e) => ({ ...e, ref: e, ai: makeAI(e.isPlayer ? 2 : cfg.difficulty) })),
   });
+  if (race.player) sound.setCar(race.player.spec.type);
   app.race = race; app.paused = false; app.stack = []; app.resultsShown = false; app.hudCache = {};
   app.prevRecord = bestLap(track.id)?.time ?? null;
   app.prevGhost = ghost ? ghost.time : null;
@@ -338,7 +339,7 @@ function startRace(cfg) {
   updateTouchVisibility();
   settings.races++; saveSettings();
   if (settings.races <= 3) {
-    const hint = input.lastDevice === 'touch' ? 'Tieni premuto ◀ ▶ per sterzare' : input.lastDevice === 'pad' ? 'RT accelera · levetta sterza' : '↑ accelera · ← → sterza · Spazio derapa';
+    const hint = input.lastDevice === 'touch' ? 'Tocca a sinistra o a destra per sterzare' : input.lastDevice === 'pad' ? 'RT accelera · levetta sterza' : '↑ accelera · ← → sterza · Spazio derapa';
     showMsg(cfg.mode === 'ghost' ? 'SFIDA FANTASMA' : track.name, hint, 3);
   } else showMsg(track.name, cfg.mode === 'ghost' ? (ghost ? `Fantasma: ${fmtTime(ghost.time)}` : 'Imposta il primo tempo!') : `${cfg.laps} ${cfg.laps === 1 ? 'giro' : 'giri'}`, 2.6);
 }

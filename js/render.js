@@ -21,118 +21,276 @@ function rr(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function cabin(ctx, x0, x1, hw, color) {
+/* ---------- Auto: sprite pre-renderizzati ad alta risoluzione ---------- */
+
+const SS = 6; // risoluzione dello sprite (pixel per unità)
+const PAD = 6;
+const spriteCache = new Map();
+
+function bodyGrad(ctx, W, color) {
+  const g = ctx.createLinearGradient(0, -W / 2, 0, W / 2);
+  g.addColorStop(0, shade(color, -0.55));
+  g.addColorStop(0.14, shade(color, -0.12));
+  g.addColorStop(0.36, shade(color, 0.32));
+  g.addColorStop(0.5, shade(color, 0.12));
+  g.addColorStop(0.78, shade(color, -0.18));
+  g.addColorStop(1, shade(color, -0.6));
+  return g;
+}
+
+function bodyPath(ctx, L, W, nose = 0.14, tail = 0.06, r = 0.3) {
+  const hl = L / 2, hw = W / 2, rr2 = W * r;
+  ctx.beginPath();
+  ctx.moveTo(-hl + rr2, -hw);
+  ctx.lineTo(hl - rr2 * 1.2, -hw * (1 - nose * 0.35));
+  ctx.quadraticCurveTo(hl, -hw * (1 - nose), hl, 0);
+  ctx.quadraticCurveTo(hl, hw * (1 - nose), hl - rr2 * 1.2, hw * (1 - nose * 0.35));
+  ctx.lineTo(-hl + rr2, hw);
+  ctx.quadraticCurveTo(-hl, hw * (1 - tail), -hl, 0);
+  ctx.quadraticCurveTo(-hl, -hw * (1 - tail), -hl + rr2, -hw);
+  ctx.closePath();
+}
+
+function glassFill(ctx, x0, x1) {
+  const g = ctx.createLinearGradient(x0, 0, x1, 0);
+  g.addColorStop(0, '#0b121c'); g.addColorStop(0.6, '#1d3550'); g.addColorStop(1, '#3a6a8e');
+  return g;
+}
+
+function poly(ctx, pts) { ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); }
+
+// abitacolo: parabrezza, tetto, lunotto, finestrini laterali
+function cabin(ctx, color, hl, hw, c) {
+  const { x0, x1, w } = c; // x0 retro, x1 fronte (unità), w semi-larghezza
   const len = x1 - x0;
-  ctx.fillStyle = '#16202c';
-  rr(ctx, x0, -hw, len, hw * 2, 4); ctx.fill();
-  ctx.fillStyle = 'rgba(150,200,255,0.35)';
-  ctx.fillRect(x1 - len * 0.22, -hw * 0.8, len * 0.08, hw * 1.6);
-  ctx.fillStyle = shade(color, 0.12);
-  rr(ctx, x0 + len * 0.16, -hw * 0.88, len * 0.56, hw * 1.76, 3); ctx.fill();
+  // vetro di base (finestrini laterali)
+  ctx.fillStyle = '#0f1824';
+  poly(ctx, [[x1, -w * 0.82], [x1, w * 0.82], [x0 + len * 0.05, w], [x0, w * 0.86], [x0, -w * 0.86], [x0 + len * 0.05, -w]]);
+  ctx.fill();
+  // parabrezza
+  const wsx = x1 - len * 0.3;
+  ctx.fillStyle = glassFill(ctx, wsx, x1);
+  poly(ctx, [[x1, -w * 0.78], [x1, w * 0.78], [wsx, w * 0.9], [wsx, -w * 0.9]]); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 0.6;
+  ctx.beginPath(); ctx.moveTo(x1 - len * 0.05, -w * 0.5); ctx.lineTo(wsx + len * 0.06, -w * 0.1); ctx.stroke();
+  // lunotto
+  const rwx = x0 + len * 0.18;
+  ctx.fillStyle = glassFill(ctx, rwx, x0);
+  poly(ctx, [[x0, -w * 0.72], [x0, w * 0.72], [rwx, w * 0.86], [rwx, -w * 0.86]]); ctx.fill();
+  // tetto
+  const g = ctx.createLinearGradient(0, -w, 0, w);
+  g.addColorStop(0, shade(color, -0.2)); g.addColorStop(0.35, shade(color, 0.35)); g.addColorStop(1, shade(color, -0.25));
+  ctx.fillStyle = g;
+  rr(ctx, rwx, -w * 0.84, wsx - rwx, w * 1.68, w * 0.35); ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 0.5; ctx.stroke();
+}
+
+function lights(ctx, hl, hw, round) {
+  // fari anteriori
+  ctx.fillStyle = '#fffbe0';
+  for (const s of [-1, 1]) {
+    ctx.beginPath();
+    if (round) ctx.arc(hl - 2.6, s * hw * 0.58, 1.8, 0, 7);
+    else ctx.ellipse(hl - 2.2, s * hw * 0.6, 1.4, 2.6, 0, 0, 7);
+    ctx.fill();
+  }
+  // fanali posteriori
+  ctx.fillStyle = '#8c1010';
+  for (const s of [-1, 1]) { rr(ctx, -hl + 0.4, s * hw * 0.62 - 2, 1.6, 4, 0.6); ctx.fill(); }
+}
+
+function mirrors(ctx, x, hw, color) {
+  ctx.fillStyle = shade(color, -0.35);
+  for (const s of [-1, 1]) { rr(ctx, x - 1.5, s * (hw + 0.6) - 1, 3, 2, 0.8); ctx.fill(); }
+}
+
+function paintCar(ctx, spec, color, accent) {
+  const L = spec.len, W = spec.wid, hl = L / 2, hw = W / 2, t = spec.type;
+  const outline = () => { ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 0.8; ctx.stroke(); };
+  switch (t) {
+    case 'formula': {
+      // ali e muso
+      ctx.fillStyle = shade(accent, -0.1);
+      rr(ctx, hl - 4.5, -hw * 0.98, 4, W * 0.98, 1); ctx.fill(); outline();
+      rr(ctx, -hl - 0.5, -hw * 0.88, 6, hw * 1.76, 1.2); ctx.fill(); outline();
+      ctx.fillStyle = bodyGrad(ctx, W * 0.6, color);
+      poly(ctx, [[hl - 2, -1.6], [hl - 2, 1.6], [hl * 0.2, hw * 0.4], [-hl * 0.15, hw * 0.62], [-hl * 0.75, hw * 0.5], [-hl * 0.85, 0], [-hl * 0.75, -hw * 0.5], [-hl * 0.15, -hw * 0.62], [hl * 0.2, -hw * 0.4]]);
+      ctx.fill(); outline();
+      ctx.fillStyle = shade(color, 0.35); rr(ctx, -hl * 0.1, -1, hl * 0.95, 2, 1); ctx.fill();
+      ctx.fillStyle = '#0d0f14'; rr(ctx, -hl * 0.38, -hw * 0.34, hl * 0.5, hw * 0.68, 3); ctx.fill();
+      const hg = ctx.createRadialGradient(-hl * 0.18 - 1, -1, 0.5, -hl * 0.18, 0, W * 0.16);
+      hg.addColorStop(0, '#ffffff'); hg.addColorStop(1, shade(accent, -0.1));
+      ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(-hl * 0.18, 0, W * 0.16, 0, 7); ctx.fill();
+      ctx.fillStyle = '#111'; rr(ctx, -hl * 0.12, -W * 0.1, 1.6, W * 0.2, 0.6); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 5px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.save(); ctx.translate(hl * 0.45, 0); ctx.rotate(Math.PI / 2); ctx.fillText('7', 0, 0); ctx.restore();
+      break;
+    }
+    case 'kart': {
+      ctx.fillStyle = '#2b2d33'; rr(ctx, -hl * 0.78, -hw * 0.6, L * 0.78, hw * 1.2, 2); ctx.fill();
+      ctx.fillStyle = bodyGrad(ctx, W, color);
+      rr(ctx, hl * 0.4, -hw * 0.62, hl * 0.62, hw * 1.24, 4); ctx.fill(); outline();
+      rr(ctx, -hl * 0.5, -hw * 0.92, L * 0.6, hw * 0.38, 2); ctx.fill(); outline();
+      rr(ctx, -hl * 0.5, hw * 0.54, L * 0.6, hw * 0.38, 2); ctx.fill(); outline();
+      ctx.fillStyle = '#16181d'; rr(ctx, -hl * 0.55, -hw * 0.4, hl * 0.5, hw * 0.8, 2); ctx.fill();
+      const hg = ctx.createRadialGradient(-hl * 0.12 - 1, -1.5, 0.5, -hl * 0.12, 0, W * 0.28);
+      hg.addColorStop(0, '#fff'); hg.addColorStop(1, shade(accent, -0.1));
+      ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(-hl * 0.12, 0, W * 0.27, 0, 7); ctx.fill(); outline();
+      ctx.fillStyle = '#16202c'; rr(ctx, hl * 0.02, -W * 0.15, 2, W * 0.3, 0.8); ctx.fill();
+      ctx.fillStyle = '#ddd'; ctx.beginPath(); ctx.arc(hl * 0.32, 0, 2.2, 0, 7); ctx.fill();
+      break;
+    }
+    case 'buggy': {
+      ctx.fillStyle = bodyGrad(ctx, W * 0.8, color);
+      bodyPath(ctx, L * 0.92, W * 0.76, 0.3, 0.2, 0.35); ctx.fill(); outline();
+      ctx.fillStyle = shade(color, -0.25); rr(ctx, hl * 0.3, -hw * 0.45, hl * 0.5, hw * 0.9, 3); ctx.fill();
+      ctx.fillStyle = '#121418'; rr(ctx, -hl * 0.5, -hw * 0.52, hl * 0.85, hw * 1.04, 3); ctx.fill();
+      ctx.fillStyle = shade(accent, -0.1); ctx.beginPath(); ctx.arc(-hl * 0.1, 0, W * 0.16, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#2a2a2a'; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+      ctx.strokeRect(-hl * 0.52, -hw * 0.56, hl * 0.9, hw * 1.12);
+      ctx.beginPath(); ctx.moveTo(-hl * 0.52, -hw * 0.56); ctx.lineTo(hl * 0.38, hw * 0.56); ctx.moveTo(-hl * 0.52, hw * 0.56); ctx.lineTo(hl * 0.38, -hw * 0.56); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 0.6;
+      ctx.beginPath(); ctx.moveTo(-hl * 0.5, -hw * 0.6); ctx.lineTo(hl * 0.36, -hw * 0.6); ctx.stroke();
+      ctx.fillStyle = '#fffbe0'; for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(hl * 0.3, s * hw * 0.28, 1.6, 0, 7); ctx.fill(); }
+      break;
+    }
+    case 'van': {
+      ctx.fillStyle = bodyGrad(ctx, W, color);
+      bodyPath(ctx, L, W, 0.1, 0.02, 0.18); ctx.fill(); outline();
+      // parabrezza
+      ctx.fillStyle = glassFill(ctx, hl * 0.52, hl * 0.78);
+      poly(ctx, [[hl * 0.8, -hw * 0.78], [hl * 0.8, hw * 0.78], [hl * 0.54, hw * 0.86], [hl * 0.54, -hw * 0.86]]); ctx.fill();
+      // tetto
+      const g = ctx.createLinearGradient(0, -hw, 0, hw);
+      g.addColorStop(0, shade(color, -0.15)); g.addColorStop(0.35, shade(color, 0.25)); g.addColorStop(1, shade(color, -0.2));
+      ctx.fillStyle = g; rr(ctx, -hl * 0.95, -hw * 0.82, hl * 1.47, hw * 1.64, 3); ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.18)'; ctx.lineWidth = 0.5;
+      for (let k = 1; k < 5; k++) { const xx = -hl * 0.95 + (hl * 1.47 * k) / 5; ctx.beginPath(); ctx.moveTo(xx, -hw * 0.78); ctx.lineTo(xx, hw * 0.78); ctx.stroke(); }
+      // insegna pizza
+      const cx = -hl * 0.2, R = hw * 0.62;
+      ctx.fillStyle = accent; ctx.beginPath(); ctx.arc(cx, 0, R, 0, 7); ctx.fill();
+      ctx.fillStyle = '#f2c46b'; ctx.beginPath(); ctx.arc(cx, 0, R * 0.8, 0, 7); ctx.fill();
+      ctx.fillStyle = '#e4572e'; ctx.beginPath(); ctx.arc(cx, 0, R * 0.65, 0, 7); ctx.fill();
+      ctx.fillStyle = '#fff1c1'; for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.arc(cx + Math.cos(k * 1.7 + 0.4) * R * 0.38, Math.sin(k * 1.7 + 0.4) * R * 0.38, 1.5, 0, 7); ctx.fill(); }
+      ctx.fillStyle = '#2d6a4f'; for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(cx + Math.cos(k * 2.1 + 1.3) * R * 0.3, Math.sin(k * 2.1 + 1.3) * R * 0.3, 0.9, 0, 7); ctx.fill(); }
+      mirrors(ctx, hl * 0.55, hw, color);
+      lights(ctx, hl, hw, false);
+      break;
+    }
+    case '4x4': {
+      ctx.fillStyle = bodyGrad(ctx, W, color);
+      bodyPath(ctx, L, W, 0.08, 0.03, 0.2); ctx.fill(); outline();
+      // cassone
+      ctx.fillStyle = shade(color, -0.45); rr(ctx, -hl * 0.92, -hw * 0.78, hl * 0.82, hw * 1.56, 1.5); ctx.fill();
+      ctx.strokeStyle = shade(color, -0.65); ctx.lineWidth = 0.8;
+      for (let k = 1; k < 5; k++) { const xx = -hl * 0.92 + (hl * 0.82 * k) / 5; ctx.beginPath(); ctx.moveTo(xx, -hw * 0.72); ctx.lineTo(xx, hw * 0.72); ctx.stroke(); }
+      ctx.fillStyle = '#2a2a2a'; ctx.beginPath(); ctx.arc(-hl * 0.55, 0, hw * 0.45, 0, 7); ctx.fill();
+      ctx.fillStyle = '#444'; ctx.beginPath(); ctx.arc(-hl * 0.55, 0, hw * 0.22, 0, 7); ctx.fill();
+      cabin(ctx, color, hl, hw, { x0: -hl * 0.08, x1: hl * 0.45, w: hw * 0.82 });
+      ctx.fillStyle = '#ffd23f'; for (const s of [-1, 0, 1]) { rr(ctx, hl * 0.02, s * hw * 0.4 - 1.2, 2, 2.4, 0.6); ctx.fill(); }
+      ctx.fillStyle = '#1b1b1b'; rr(ctx, hl - 2, -hw * 0.75, 2, hw * 1.5, 0.8); ctx.fill();
+      mirrors(ctx, hl * 0.4, hw, color);
+      lights(ctx, hl - 1.5, hw, true);
+      break;
+    }
+    case 'muscle': {
+      ctx.fillStyle = bodyGrad(ctx, W, color);
+      bodyPath(ctx, L, W, 0.1, 0.05, 0.22); ctx.fill(); outline();
+      ctx.fillStyle = accent; ctx.globalAlpha = 0.9;
+      rr(ctx, -hl + 1, -4.2, L - 2, 2.6, 1); ctx.fill(); rr(ctx, -hl + 1, 1.6, L - 2, 2.6, 1); ctx.fill();
+      ctx.globalAlpha = 1;
+      cabin(ctx, color, hl, hw, { x0: -hl * 0.42, x1: hl * 0.12, w: hw * 0.8 });
+      ctx.fillStyle = '#16181d'; rr(ctx, hl * 0.3, -3, hl * 0.32, 6, 1.5); ctx.fill();
+      ctx.fillStyle = '#3a3d45'; rr(ctx, hl * 0.34, -2, hl * 0.22, 4, 1); ctx.fill();
+      ctx.fillStyle = shade(color, -0.4); rr(ctx, -hl, -hw * 0.9, 2.2, hw * 1.8, 0.8); ctx.fill();
+      mirrors(ctx, hl * 0.1, hw, color);
+      lights(ctx, hl, hw, true);
+      break;
+    }
+    case 'gt': {
+      ctx.fillStyle = bodyGrad(ctx, W, color);
+      bodyPath(ctx, L, W, 0.3, 0.1, 0.35); ctx.fill(); outline();
+      // prese d'aria laterali
+      ctx.fillStyle = shade(color, -0.5);
+      for (const s of [-1, 1]) { poly(ctx, [[-hl * 0.15, s * hw * 0.92], [-hl * 0.45, s * hw * 0.92], [-hl * 0.4, s * hw * 0.72]]); ctx.fill(); }
+      cabin(ctx, color, hl, hw, { x0: -hl * 0.45, x1: hl * 0.18, w: hw * 0.72 });
+      ctx.fillStyle = accent; rr(ctx, hl * 0.24, -1.4, hl * 0.7, 2.8, 1); ctx.fill();
+      // alettone
+      ctx.fillStyle = shade(color, -0.5); rr(ctx, -hl + 0.5, -hw * 0.86, 3, hw * 1.72, 1); ctx.fill();
+      ctx.fillStyle = shade(color, 0.2); rr(ctx, -hl + 1, -hw * 0.8, 1, hw * 1.6, 0.5); ctx.fill();
+      mirrors(ctx, hl * 0.15, hw, color);
+      lights(ctx, hl - 1, hw, false);
+      break;
+    }
+    default: { // hatch
+      ctx.fillStyle = bodyGrad(ctx, W, color);
+      bodyPath(ctx, L, W, 0.2, 0.05, 0.38); ctx.fill(); outline();
+      cabin(ctx, color, hl, hw, { x0: -hl * 0.8, x1: hl * 0.3, w: hw * 0.82 });
+      ctx.fillStyle = accent; rr(ctx, hl * 0.42, -hw * 0.95, 2, W * 0.95, 0.8); ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.22)'; ctx.lineWidth = 0.5;
+      ctx.beginPath(); ctx.moveTo(hl * 0.35, -hw * 0.55); ctx.quadraticCurveTo(hl * 0.8, 0, hl * 0.35, hw * 0.55); ctx.stroke();
+      mirrors(ctx, hl * 0.28, hw, color);
+      lights(ctx, hl, hw, true);
+    }
+  }
+}
+
+function carSprite(spec, color, accent) {
+  const key = spec.id + color + accent;
+  let c = spriteCache.get(key);
+  if (c) return c;
+  c = document.createElement('canvas');
+  c.width = Math.ceil((spec.len + PAD * 2) * SS); c.height = Math.ceil((spec.wid + PAD * 2) * SS);
+  const ctx = c.getContext('2d');
+  ctx.scale(SS, SS); ctx.translate(spec.len / 2 + PAD, spec.wid / 2 + PAD);
+  ctx.lineJoin = 'round';
+  paintCar(ctx, spec, color, accent);
+  spriteCache.set(key, c);
+  return c;
+}
+
+function wheel(ctx, x, y, l, w, rot) {
+  ctx.save(); ctx.translate(x, y); if (rot) ctx.rotate(rot);
+  ctx.fillStyle = '#101010'; rr(ctx, -l / 2, -w / 2, l, w, Math.min(2, w / 3)); ctx.fill();
+  ctx.fillStyle = '#2c2c2c';
+  for (let k = -l / 2 + 1.5; k < l / 2 - 1; k += 2.4) ctx.fillRect(k, -w / 2, 1, w);
+  ctx.fillStyle = '#8d939c'; ctx.fillRect(-l * 0.22, -w * 0.18, l * 0.44, w * 0.36);
+  ctx.restore();
 }
 
 /** Disegna un'auto vista dall'alto, muso verso +x. */
 export function drawCar(ctx, spec, color, x, y, a, o = {}) {
   const L = spec.len, W = spec.wid, hl = L / 2, hw = W / 2, t = spec.type;
   const accent = o.accent || shade(color, -0.45);
+  const alpha = o.alpha ?? 1;
   ctx.save();
-  ctx.translate(x, y); ctx.rotate(a);
-  if (o.alpha != null) ctx.globalAlpha = o.alpha;
+  if (alpha !== 1) ctx.globalAlpha = alpha;
   if (!o.noShadow) {
+    // ombra proiettata (luce dall'alto a sinistra, non ruota con l'auto)
+    ctx.save(); ctx.translate(x + 4, y + 5); ctx.rotate(a);
     ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    rr(ctx, -hl + 3, -hw + 4, L, W, W * 0.3); ctx.fill();
+    rr(ctx, -hl, -hw, L, W, W * 0.35); ctx.fill();
+    ctx.restore();
   }
+  ctx.translate(x, y); ctx.rotate(a);
   const open = t === 'formula' || t === 'kart' || t === 'buggy';
-  const wl = open ? L * 0.24 : L * 0.2, ww = open ? W * 0.3 : W * 0.2;
-  const wxF = hl * (open ? 0.64 : 0.58), wxR = -hl * (open ? 0.62 : 0.58);
-  const wy = open ? hw - ww * 0.45 : hw - ww * 0.55;
-  const steerA = (o.steer || 0) * 0.45;
-  ctx.fillStyle = '#121212';
-  for (const sy of [-1, 1]) {
-    ctx.save(); ctx.translate(wxF, sy * wy); ctx.rotate(steerA); ctx.fillRect(-wl / 2, -ww / 2, wl, ww); ctx.restore();
-    ctx.fillRect(wxR - wl / 2, sy * wy - ww / 2, wl * (t === 'formula' ? 1.15 : 1), ww * (t === 'formula' ? 1.15 : 1));
+  const wl = open ? L * (t === 'kart' ? 0.24 : 0.22) : L * 0.21, ww = open ? W * (t === 'buggy' ? 0.3 : 0.26) : W * 0.2;
+  const wxF = hl * (open ? 0.66 : 0.6), wxR = -hl * (open ? 0.64 : 0.6);
+  const wy = open ? hw - ww * 0.5 : hw - ww * 0.38;
+  const steerA = (o.steer || 0) * 0.42;
+  for (const s of [-1, 1]) {
+    wheel(ctx, wxF, s * wy, wl, ww, steerA);
+    wheel(ctx, wxR, s * wy, wl * (t === 'formula' ? 1.15 : 1), ww * (t === 'formula' || t === 'buggy' ? 1.2 : 1), 0);
   }
-  const body = color, dark = shade(color, -0.3);
-  switch (t) {
-    case 'formula': {
-      ctx.fillStyle = body;
-      rr(ctx, -hl * 0.62, -hw * 0.6, hl * 0.9, hw * 1.2, 4); ctx.fill(); // pance
-      rr(ctx, -hl * 0.8, -W * 0.14, L * 0.92, W * 0.28, 5); ctx.fill(); // muso
-      ctx.fillStyle = accent;
-      ctx.fillRect(hl * 0.8, -hw * 0.98, 5, W * 0.98);
-      ctx.fillRect(-hl - 1, -hw * 0.9, 7, hw * 1.8);
-      ctx.fillStyle = '#111'; rr(ctx, -hl * 0.32, -W * 0.13, L * 0.22, W * 0.26, 4); ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(-hl * 0.18, 0, W * 0.15, 0, 7); ctx.fill();
-      ctx.fillStyle = accent; ctx.fillRect(-hl * 0.18, -W * 0.15, W * 0.15, W * 0.3);
-      break;
-    }
-    case 'kart': {
-      ctx.fillStyle = '#2a2a2a'; rr(ctx, -hl * 0.8, -hw * 0.62, L * 0.8, hw * 1.24, 3); ctx.fill();
-      ctx.fillStyle = body;
-      rr(ctx, hl * 0.42, -hw * 0.55, hl * 0.6, hw * 1.1, 5); ctx.fill();
-      rr(ctx, -hl * 0.5, -hw * 0.78, L * 0.6, hw * 0.34, 3); ctx.fill();
-      rr(ctx, -hl * 0.5, hw * 0.44, L * 0.6, hw * 0.34, 3); ctx.fill();
-      ctx.fillStyle = accent; ctx.beginPath(); ctx.arc(-hl * 0.15, 0, W * 0.26, 0, 7); ctx.fill();
-      ctx.fillStyle = '#16202c'; ctx.fillRect(-hl * 0.02, -W * 0.15, W * 0.12, W * 0.3);
-      break;
-    }
-    case 'buggy': {
-      ctx.fillStyle = body; rr(ctx, -hl * 0.72, -hw * 0.6, L * 0.92, hw * 1.2, 7); ctx.fill();
-      ctx.fillStyle = dark; rr(ctx, hl * 0.35, -hw * 0.45, hl * 0.45, hw * 0.9, 4); ctx.fill();
-      ctx.strokeStyle = '#222'; ctx.lineWidth = 2.4;
-      ctx.strokeRect(-hl * 0.5, -hw * 0.55, hl * 0.85, hw * 1.1);
-      ctx.beginPath(); ctx.moveTo(-hl * 0.5, -hw * 0.55); ctx.lineTo(hl * 0.35, hw * 0.55); ctx.moveTo(-hl * 0.5, hw * 0.55); ctx.lineTo(hl * 0.35, -hw * 0.55); ctx.stroke();
-      ctx.fillStyle = accent; ctx.beginPath(); ctx.arc(-hl * 0.08, 0, W * 0.17, 0, 7); ctx.fill();
-      break;
-    }
-    case 'van': {
-      ctx.fillStyle = body; rr(ctx, -hl, -hw, L, W, 4); ctx.fill();
-      ctx.fillStyle = shade(color, -0.08); rr(ctx, -hl * 0.94, -hw * 0.84, L * 0.74, hw * 1.68, 3); ctx.fill();
-      ctx.fillStyle = '#16202c'; rr(ctx, hl * 0.52, -hw * 0.82, hl * 0.22, hw * 1.64, 3); ctx.fill();
-      ctx.fillStyle = shade(color, 0.1); ctx.fillRect(hl * 0.74, -hw * 0.82, hl * 0.18, hw * 1.64);
-      // insegna pizza
-      ctx.fillStyle = accent; ctx.beginPath(); ctx.arc(-hl * 0.25, 0, hw * 0.62, 0, 7); ctx.fill();
-      ctx.fillStyle = '#ffcf6b'; ctx.beginPath(); ctx.arc(-hl * 0.25, 0, hw * 0.48, 0, 7); ctx.fill();
-      ctx.fillStyle = '#d62828';
-      for (let k = 0; k < 5; k++) { const an = k * 1.26; ctx.beginPath(); ctx.arc(-hl * 0.25 + Math.cos(an) * hw * 0.26, Math.sin(an) * hw * 0.26, 2.2, 0, 7); ctx.fill(); }
-      break;
-    }
-    case '4x4': {
-      ctx.fillStyle = body; rr(ctx, -hl, -hw, L, W, 5); ctx.fill();
-      ctx.fillStyle = dark; rr(ctx, -hl * 0.92, -hw * 0.78, hl * 0.8, hw * 1.56, 2); ctx.fill();
-      ctx.strokeStyle = shade(color, -0.5); ctx.lineWidth = 1.5;
-      for (let k = 1; k < 4; k++) { const xx = -hl * 0.92 + (hl * 0.8 * k) / 4; ctx.beginPath(); ctx.moveTo(xx, -hw * 0.7); ctx.lineTo(xx, hw * 0.7); ctx.stroke(); }
-      cabin(ctx, -hl * 0.08, hl * 0.42, hw * 0.82, color);
-      ctx.fillStyle = '#ffd23f'; ctx.fillRect(hl * 0.02, -hw * 0.6, 3, hw * 1.2);
-      break;
-    }
-    case 'muscle': {
-      ctx.fillStyle = body; rr(ctx, -hl, -hw, L, W, 6); ctx.fill();
-      ctx.fillStyle = accent; ctx.fillRect(-hl, -4.5, L, 3); ctx.fillRect(-hl, 1.5, L, 3);
-      cabin(ctx, -hl * 0.45, hl * 0.12, hw * 0.8, color);
-      ctx.fillStyle = '#1a1a1a'; rr(ctx, hl * 0.3, -3, hl * 0.3, 6, 2); ctx.fill();
-      break;
-    }
-    case 'gt': {
-      ctx.fillStyle = body; rr(ctx, -hl, -hw, L, W, 9); ctx.fill();
-      ctx.fillStyle = dark; ctx.fillRect(-hl + 1, -hw * 0.9, 4, hw * 1.8);
-      cabin(ctx, -hl * 0.42, hl * 0.16, hw * 0.74, color);
-      ctx.fillStyle = accent; ctx.fillRect(hl * 0.2, -1.5, hl * 0.75, 3);
-      break;
-    }
-    default: { // hatch
-      ctx.fillStyle = body; rr(ctx, -hl, -hw, L, W, 7); ctx.fill();
-      cabin(ctx, -hl * 0.78, hl * 0.32, hw * 0.82, color);
-      ctx.fillStyle = accent; ctx.fillRect(hl * 0.45, -hw, 3, W);
-    }
-  }
-  if (!open) {
-    ctx.fillStyle = '#fff6c8';
-    ctx.fillRect(hl - 3, -hw + 2, 3, 4); ctx.fillRect(hl - 3, hw - 6, 3, 4);
-    ctx.fillStyle = o.brake ? '#ff2a2a' : '#7a1010';
-    ctx.fillRect(-hl, -hw + 2, 2.5, 4); ctx.fillRect(-hl, hw - 6, 2.5, 4);
-  } else if (o.brake) {
-    ctx.fillStyle = '#ff2a2a'; ctx.fillRect(-hl - 1, -2, 3, 4);
+  const sp = carSprite(spec, color, accent);
+  ctx.drawImage(sp, -hl - PAD, -hw - PAD, L + PAD * 2, W + PAD * 2);
+  if (o.brake) {
+    ctx.globalAlpha = alpha * 0.9;
+    ctx.fillStyle = '#ff2a2a';
+    if (open) { rr(ctx, -hl - 1, -1.8, 2.5, 3.6, 0.8); ctx.fill(); }
+    else for (const s of [-1, 1]) { rr(ctx, -hl - 0.2, s * hw * 0.62 - 2.2, 2.2, 4.4, 0.8); ctx.fill(); }
+    ctx.globalAlpha = alpha * 0.35;
+    for (const s of open ? [0] : [-1, 1]) { ctx.beginPath(); ctx.arc(-hl - 1, s * hw * 0.62, 4.5, 0, 7); ctx.fill(); }
   }
   ctx.restore();
 }
@@ -189,7 +347,7 @@ export class Renderer {
     this.c.width = Math.round(this.w * dpr); this.c.height = Math.round(this.h * dpr);
     this.c.style.width = this.w + 'px'; this.c.style.height = this.h + 'px';
     this.light.width = Math.ceil(this.w / 2); this.light.height = Math.ceil(this.h / 2);
-    this.baseZoom = clamp(Math.sqrt(this.w * this.h) / 880, 0.5, 1.7);
+    this.baseZoom = clamp(Math.sqrt(this.w * this.h) / 540, 0.75, 2.6);
   }
   setTrack(track) {
     this.track = track; this.theme = THEMES[track.theme];
@@ -205,12 +363,13 @@ export class Renderer {
   }
   snap(car) { this.cam.x = car.x; this.cam.y = car.y; this.cam.z = this.baseZoom; }
   follow(car, dt) {
-    const look = 0.32;
-    const tx = car.x + clamp(car.vx * look, -260, 260), ty = car.y + clamp(car.vy * look, -260, 260);
+    // la camera guarda avanti nella direzione di marcia, senza superare ~1/3 dello schermo
+    const look = 0.42, maxL = Math.min(this.w, this.h) / this.cam.z * 0.3;
+    const tx = car.x + clamp(car.vx * look, -maxL, maxL), ty = car.y + clamp(car.vy * look, -maxL, maxL);
     const k = Math.min(1, dt * 4.5);
     this.cam.x += (tx - this.cam.x) * k; this.cam.y += (ty - this.cam.y) * k;
     const sp = Math.hypot(car.vx, car.vy);
-    const tz = this.baseZoom * (1 - 0.16 * Math.min(1, sp / 650));
+    const tz = this.baseZoom * (1 - 0.2 * Math.min(1, sp / 650));
     this.cam.z += (tz - this.cam.z) * Math.min(1, dt * 1.5);
   }
   addShake(v) { this.shake = Math.min(14, this.shake + v); }
