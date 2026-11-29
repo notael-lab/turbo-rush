@@ -65,69 +65,14 @@ export class Input {
     root.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
-  /* ---------- Sterzo a inclinazione (accelerometro) ---------- */
-
-  // Su iOS serve un permesso chiesto durante un tocco dell'utente. Restituisce true se il sensore è utilizzabile.
-  async enableTilt() {
-    if (typeof DeviceMotionEvent === 'undefined') return false;
-    try {
-      if (typeof DeviceMotionEvent.requestPermission === 'function') {
-        // iOS chiede il permesso; alcuni Chrome rispondono "prompt": va bene, l'importante è non avere "denied"
-        const res = await DeviceMotionEvent.requestPermission();
-        if (res === 'denied') return false;
-      }
-    } catch (e) { /* nessun permesso richiesto su questo browser: proviamo comunque ad ascoltare */ }
-    if (!this._tiltBound) {
-      this._tiltBound = true;
-      // iOS riporta la gravità con il segno opposto rispetto ad Android
-      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-      const iosSign = isIOS ? -1 : 1;
-      window.addEventListener('devicemotion', (e) => {
-        const g = e.accelerationIncludingGravity;
-        if (!g || g.x == null) return;
-        const ang = ((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) * Math.PI / 180;
-        const ax = g.x * iosSign, ay = g.y * iosSign;
-        // gravità nel piano dello schermo (x verso destra, y verso l'alto dello schermo)
-        const sx = ax * Math.cos(ang) - ay * Math.sin(ang);
-        const sy = ax * Math.sin(ang) + ay * Math.cos(ang);
-        if (Math.hypot(sx, sy) < 2.5) return; // telefono quasi piatto: lettura poco affidabile
-        this.tiltRaw = Math.atan2(-sx, sy);
-        this.tiltSeen = true;
-      });
-    }
-    return true;
-  }
-
-  // il "volante al centro" è la posizione in cui tieni il telefono adesso
-  calibrateTilt() {
-    if (this.tiltRaw == null) { this.tiltZero = 0; return; }
-    this.tiltZero = Math.abs(this.tiltRaw) < 0.45 ? this.tiltRaw : 0;
-  }
-
-  tiltValue() {
-    if (this.tiltRaw == null) return 0;
-    let a = this.tiltRaw - (this.tiltZero || 0);
-    if (a > Math.PI) a -= 2 * Math.PI; if (a < -Math.PI) a += 2 * Math.PI;
-    const deg = (a * 180) / Math.PI * (this.tiltInvert ? -1 : 1);
-    const dead = 2.5, full = this.tiltRange || 24;
-    if (Math.abs(deg) < dead) return 0;
-    return clamp((deg - Math.sign(deg) * dead) / (full - dead), -1, 1);
-  }
-
   update(dt) {
     const K = this.keys, T = this.touchKeys;
-    const useTilt = this.touchMode && this.tilt && this.tiltSeen;
-    const left = K.has('ArrowLeft') || K.has('KeyA') || (!useTilt && T.has('left'));
-    const right = K.has('ArrowRight') || K.has('KeyD') || (!useTilt && T.has('right'));
+    const left = K.has('ArrowLeft') || K.has('KeyA') || T.has('left');
+    const right = K.has('ArrowRight') || K.has('KeyD') || T.has('right');
     const target = (right ? 1 : 0) - (left ? 1 : 0);
     const rate = target === 0 ? 9 : Math.sign(target) !== Math.sign(this.kbSteer) && this.kbSteer !== 0 ? 14 : 6.5;
     this.kbSteer += clamp(target - this.kbSteer, -rate * dt, rate * dt);
     let steer = this.kbSteer;
-    if (useTilt) {
-      const tv = this.tiltValue();
-      this.tiltSmooth = (this.tiltSmooth || 0) + (tv - (this.tiltSmooth || 0)) * Math.min(1, dt * 14);
-      if (Math.abs(this.tiltSmooth) > Math.abs(steer)) steer = this.tiltSmooth;
-    }
     let thr = K.has('ArrowUp') || K.has('KeyW') || T.has('gas') ? 1 : 0;
     let brk = K.has('ArrowDown') || K.has('KeyS') || T.has('brake') ? 1 : 0;
     let hb = K.has('Space') || K.has('ShiftLeft') || K.has('ShiftRight') || T.has('drift');
