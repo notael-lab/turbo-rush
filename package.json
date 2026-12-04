@@ -1,1 +1,15 @@
-{"name":"turbo-rush","version":"1.0.0","private":true,"type":"module"}
+{
+  "name": "turbo-rush",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.2",
+    "javascript-obfuscator": "^4.1.1"
+  }
+}

@@ -1,13 +1,21 @@
 # Turbo Rush
 
-Gioco di corse arcade con visuale dall'alto. Web app senza dipendenze né build: HTML5 Canvas + JavaScript (moduli ES), installabile come PWA e giocabile offline.
+Gioco di corse arcade con visuale dall'alto. HTML5 Canvas + JavaScript (moduli ES), installabile come PWA e giocabile offline.
 
-## Avvio
-Serve una qualsiasi cartella statica via HTTP, ad esempio:
+© 2026 notael-lab · Tutti i diritti riservati (vedi `LICENSE`).
+
+## Avvio in locale
+Sorgenti leggibili, per lo sviluppo (nessuna build necessaria):
 
     python3 -m http.server 8000
 
 poi apri http://localhost:8000 (da telefono: l'IP del computer sulla stessa rete).
+
+Versione identica a quella pubblicata (codice offuscato):
+
+    npm install
+    npm run build
+    python3 -m http.server 8000 -d dist
 
 ## Contenuti
 - **Modalità**: Gioca subito (auto e pista casuali), Gara singola (1–5 giri, 3 livelli IA), Gran Premio (3 coppe a punti), Sfida fantasma (contro il tuo giro migliore salvato).
@@ -31,11 +39,21 @@ Tenendo premuta l'icona (o col tasto destro) si aprono le scorciatoie *Gioca sub
 - `js/race.js` – giri, classifiche, registrazione/riproduzione fantasma
 - `js/render.js` – grafica · `js/audio.js` – suoni sintetizzati · `js/input.js` – comandi
 - `js/main.js` – menu, modalità, HUD · `js/pwa.js` – installazione, scorciatoie, aggiornamenti · `sw.js` – cache offline
+- `build.mjs` – build protetta per la pubblicazione (in `dist/`)
 - `manifest.webmanifest`, `icons/` (icone adattive, schermate di avvio iOS), `screenshots/`, `fonts/` (Russo One e Rubik, SIL Open Font License)
 
 Record, fantasmi e trofei sono salvati nel `localStorage` del browser.
 
-## Pubblicazione su GitHub Pages
-Il workflow `.github/workflows/pages.yml` pubblica il gioco a ogni push su `main`.
-Se il primo deploy fallisce perché Pages non è attivo: *Settings → Pages → Source: GitHub Actions*, poi rilancia il workflow.
-L'indirizzo sarà `https://<utente>.github.io/turbo-rush/`.
+## Pubblicazione (Cloudflare Pages)
+Il repository è privato: Cloudflare Pages esegue `npm run build` a ogni push su `main` e pubblica **solo** la cartella `dist/`.
+Impostazioni del progetto Cloudflare: *Framework preset* None · *Build command* `npm run build` · *Build output directory* `dist` · *Production branch* `main`.
+
+Protezione del codice (`build.mjs`):
+- tutti i moduli uniti in un solo file, minificato e offuscato; i sorgenti leggibili non vengono mai pubblicati;
+- **blocco di dominio**: il codice parte solo su `<progetto>.pages.dev` (e le sue anteprime) e sui domini elencati nella variabile `ALLOWED_DOMAINS`; copiato su un altro sito non si avvia e rimanda al sito ufficiale;
+- il gioco non può essere incorporato in pagine di altri siti (intestazioni in `dist/_headers`);
+- licenza "Tutti i diritti riservati" e nota di copyright nel codice e nel gioco.
+
+Per un dominio personalizzato: aggiungilo al progetto in Cloudflare, poi in *Settings → Variables and Secrets* crea `ALLOWED_DOMAINS` (es. `turborush.it,www.turborush.it`) e ripubblica.
+
+Il vecchio indirizzo GitHub Pages non si aggiorna più (`.github/workflows/pages.yml` parte solo a mano).

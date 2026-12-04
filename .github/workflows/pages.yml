@@ -1,8 +1,8 @@
 name: Pubblica su GitHub Pages
 
+# Il gioco ora è pubblicato da Cloudflare Pages (build protetta, vedi README).
+# GitHub Pages non si aggiorna più a ogni push: resta solo l'avvio manuale.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

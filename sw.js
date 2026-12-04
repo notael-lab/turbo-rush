@@ -1,6 +1,6 @@
 // Cache offline: dopo la prima visita il gioco (e l'app installata) funziona anche senza rete.
 // Cambia CACHE a ogni rilascio: il nuovo service worker riscarica tutto e la pagina propone "Aggiorna".
-const CACHE = 'turbo-rush-v7';
+const CACHE = 'turbo-rush-v8';
 const FILES = ['./', 'index.html', 'css/style.css', 'manifest.webmanifest',
   'fonts/russo-one-latin.woff2', 'fonts/rubik-latin.woff2',
   'icons/icon.svg', 'icons/favicon-32.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-192.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
@@ -22,16 +22,11 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
-  // apertura dell'app (anche dalle scorciatoie ?go=...): sempre la pagina in cache, aggiornata in background
+  // apertura dell'app (anche dalle scorciatoie ?go=...): la pagina della versione in cache.
+  // Non la si aggiorna qui ma solo con un nuovo service worker, così pagina e script
+  // restano sempre della stessa versione (anche offline).
   if (req.mode === 'navigate') {
-    e.respondWith(caches.match('./').then((hit) => {
-      const net = fetch(req).then((res) => {
-        if (res.ok && url.pathname.endsWith('/')) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put('./', copy)); }
-        return res;
-      });
-      if (hit) { e.waitUntil(net.catch(() => {})); return hit; }
-      return net;
-    }));
+    e.respondWith(caches.match('./').then((hit) => hit || fetch(req)));
     return;
   }
   // tutto il resto: cache prima (avvio istantaneo), poi aggiornamento in background
