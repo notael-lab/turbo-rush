@@ -1,5 +1,5 @@
 {
-  "id": "/turbo-rush/",
+  "id": "./",
   "name": "Turbo Rush",
   "short_name": "Turbo Rush",
   "description": "Corse arcade con visuale dall'alto: gara singola, Gran Premio e Sfida Fantasma. Si gioca anche offline.",
@@ -14,7 +14,6 @@
   "theme_color": "#0e0f16",
   "categories": ["games", "entertainment", "sports"],
   "prefer_related_applications": false,
-  "related_applications": [{ "platform": "webapp", "url": "https://notael-lab.github.io/turbo-rush/manifest.webmanifest" }],
   "launch_handler": { "client_mode": ["focus-existing", "auto"] },
   "icons": [
     { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
