@@ -1,18 +1,39 @@
 {
+  "id": "/turbo-rush/",
   "name": "Turbo Rush",
   "short_name": "Turbo Rush",
-  "description": "Corse arcade con visuale dall'alto: gara singola, Gran Premio e Sfida Fantasma.",
-  "start_url": "./",
+  "description": "Corse arcade con visuale dall'alto: gara singola, Gran Premio e Sfida Fantasma. Si gioca anche offline.",
+  "lang": "it",
+  "dir": "ltr",
+  "start_url": "./?source=pwa",
   "scope": "./",
   "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone", "minimal-ui"],
   "orientation": "landscape",
   "background_color": "#0e0f16",
   "theme_color": "#0e0f16",
-  "lang": "it",
+  "categories": ["games", "entertainment", "sports"],
+  "prefer_related_applications": false,
+  "related_applications": [{ "platform": "webapp", "url": "https://notael-lab.github.io/turbo-rush/manifest.webmanifest" }],
+  "launch_handler": { "client_mode": ["focus-existing", "auto"] },
   "icons": [
-    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" },
-    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Gioca subito", "short_name": "Gioca", "description": "Auto e pista a sorpresa, si parte subito", "url": "./?go=quick", "icons": [{ "src": "icons/shortcut-quick.png", "sizes": "96x96", "type": "image/png" }] },
+    { "name": "Gran Premio", "short_name": "Gran Premio", "description": "Più circuiti, classifica a punti", "url": "./?go=gp", "icons": [{ "src": "icons/shortcut-gp.png", "sizes": "96x96", "type": "image/png" }] },
+    { "name": "Sfida fantasma", "short_name": "Fantasma", "description": "Batti il tuo giro migliore", "url": "./?go=ghost", "icons": [{ "src": "icons/shortcut-ghost.png", "sizes": "96x96", "type": "image/png" }] }
+  ],
+  "screenshots": [
+    { "src": "screenshots/wide-1.jpg", "sizes": "1280x720", "type": "image/jpeg", "form_factor": "wide", "label": "Gara sulla costa tra palme e ombrelloni" },
+    { "src": "screenshots/wide-2.jpg", "sizes": "1280x720", "type": "image/jpeg", "form_factor": "wide", "label": "Circuito cittadino di notte tra lampioni e pubblico" },
+    { "src": "screenshots/wide-3.jpg", "sizes": "1280x720", "type": "image/jpeg", "form_factor": "wide", "label": "Menu principale con le modalità di gioco" },
+    { "src": "screenshots/mobile-1.jpg", "sizes": "1688x780", "type": "image/jpeg", "label": "Gara in spiaggia su telefono" },
+    { "src": "screenshots/mobile-2.jpg", "sizes": "1688x780", "type": "image/jpeg", "label": "Porto industriale con container e ferrovia" },
+    { "src": "screenshots/mobile-3.jpg", "sizes": "1688x780", "type": "image/jpeg", "label": "Menu principale su telefono" }
   ]
 }

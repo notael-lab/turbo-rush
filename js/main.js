@@ -8,6 +8,7 @@ import { Input } from './input.js';
 import { Sound } from './audio.js';
 import { load, save, bestLap, ghostFor } from './storage.js';
 import { fmtTime, fmtDelta, shuffle, clamp } from './util.js';
+import { initPWA } from './pwa.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -125,6 +126,7 @@ function act(a) {
     case 'options': return openOptions();
     case 'help': return show('help');
     case 'fullscreen': return toggleFullscreen();
+    case 'install': return pwa.install();
     case 'back': return handleBack();
     case 'resume': return resume();
     case 'restart': return startRace(app.cfg);
@@ -630,7 +632,8 @@ function toggleFullscreen() {
     Promise.resolve(req.call(el)).then(() => { try { screen.orientation.lock('landscape').catch(() => {}); } catch (e) { /* ignora */ } }).catch(() => {});
   } else (d.exitFullscreen || d.webkitExitFullscreen).call(d);
 }
-if (!document.documentElement.requestFullscreen && !document.documentElement.webkitRequestFullscreen) $('#btn-fs').style.display = 'none';
+// nascosto dove non serve: browser senza schermo intero (iPhone) o app installata già a tutto schermo
+if ((!document.documentElement.requestFullscreen && !document.documentElement.webkitRequestFullscreen) || matchMedia('(display-mode: fullscreen)').matches) $('#btn-fs').style.display = 'none';
 
 /* ---------------- Demo di sfondo nei menu ---------------- */
 
@@ -694,13 +697,12 @@ window.addEventListener('resize', () => renderer.resize());
 window.addEventListener('orientationchange', () => [100, 300, 700].forEach((ms) => setTimeout(() => renderer.resize(), ms)));
 if (window.visualViewport) window.visualViewport.addEventListener('resize', () => renderer.resize());
 
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
-}
-
 startAttract();
 show('main', { push: false });
 requestAnimationFrame(frame);
 
+// app installabile: pulsante "Installa", scorciatoie dall'icona, offline e aggiornamenti
+const pwa = initPWA({ show, act, inRace: () => !!app.race });
+
 // esposto per i test automatici
-window.__turbo = { app, settings, input, renderer, startRace, quickRace, autopilot: false };
+window.__turbo = { app, settings, input, renderer, startRace, quickRace, pwa, autopilot: false };
