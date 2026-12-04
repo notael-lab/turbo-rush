@@ -12,11 +12,13 @@ poi apri http://localhost:8000 (da telefono: l'IP del computer sulla stessa rete
 ## Contenuti
 - **Modalità**: Gioca subito (auto e pista casuali), Gara singola (1–5 giri, 3 livelli IA), Gran Premio (3 coppe a punti), Sfida fantasma (contro il tuo giro migliore salvato).
 - **8 circuiti** con temi e fondi diversi (asfalto, sterrato, ghiaccio, notte con fari) e ostacoli: pedane turbo, olio, fango, rocce; lo Stadio ha un incrocio a "otto".
+- **Scenari dettagliati** in pseudo-3D (parallasse): mare con onde e barche, mesa e rotolacampo nel deserto, città con isolati, finestre illuminate e neon, lago e torrente nella foresta, chalet e lago ghiacciato sotto la neve, tribune, maxischermo e dirigibile allo stadio, gru, navi e container al porto, vulcano con fiumi di lava. Cordoli solo in curva, vie di fuga in ghiaia, cartelloni, pubblico, semaforo di partenza, nuvole e meteo.
 - **8 veicoli** con statistiche e 3 livree ciascuno.
 - **Comandi**: tastiera, gamepad (anche nei menu), touch con gas automatico.
 
 ## Struttura
-- `js/tracks.js` – circuiti (spline → campioni), temi, decorazioni, coppe
+- `js/tracks.js` – circuiti (spline → campioni), temi, coppe
+- `js/scenery.js` – generazione dello scenario (dati puri) · `js/scenery-render.js` – disegno di terreno, acqua, oggetti 3D e meteo
 - `js/cars.js` – veicoli · `js/physics.js` – fisica a passo fisso 120 Hz · `js/ai.js` – piloti IA
 - `js/race.js` – giri, classifiche, registrazione/riproduzione fantasma
 - `js/render.js` – grafica · `js/audio.js` – suoni sintetizzati · `js/input.js` – comandi

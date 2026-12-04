@@ -1,6 +1,7 @@
 import { THEMES } from './tracks.js';
 import { rng, clamp } from './util.js';
 import { getCar } from './cars.js';
+import { Scenery, lightSprite } from './scenery-render.js';
 
 export function shade(hex, amt) {
   const n = parseInt(hex.slice(1), 16);
@@ -258,6 +259,15 @@ function wheel(ctx, x, y, l, w, rot) {
   ctx.restore();
 }
 
+/** Solo carrozzeria (per le auto parcheggiate: molto più economico di drawCar). */
+export function drawCarSprite(ctx, spec, color, x, y, a) {
+  const sp = carSprite(spec, color, shade(color, -0.45));
+  ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+  ctx.fillStyle = 'rgba(0,0,0,0.3)'; rr(ctx, -spec.len / 2 + 3, -spec.wid / 2 + 4, spec.len, spec.wid, spec.wid * 0.35); ctx.fill();
+  ctx.drawImage(sp, -spec.len / 2 - PAD, -spec.wid / 2 - PAD, spec.len + PAD * 2, spec.wid + PAD * 2);
+  ctx.restore();
+}
+
 /** Disegna un'auto vista dall'alto, muso verso +x. */
 export function drawCar(ctx, spec, color, x, y, a, o = {}) {
   const L = spec.len, W = spec.wid, hl = L / 2, hw = W / 2, t = spec.type;
@@ -295,26 +305,6 @@ export function drawCar(ctx, spec, color, x, y, a, o = {}) {
   ctx.restore();
 }
 
-function makeGroundPattern(ctx, theme, seed) {
-  const S = 256;
-  const c = document.createElement('canvas'); c.width = c.height = S;
-  const g = c.getContext('2d');
-  g.fillStyle = theme.ground[0]; g.fillRect(0, 0, S, S);
-  const r = rng(seed);
-  for (let i = 0; i < 16; i++) {
-    const x = r() * S, y = r() * S, rad = 20 + r() * 50;
-    g.fillStyle = theme.ground[1 + (i % 2)]; g.globalAlpha = 0.35;
-    for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { g.beginPath(); g.arc(x + ox, y + oy, rad, 0, 7); g.fill(); }
-  }
-  for (let i = 0; i < 1100; i++) {
-    g.globalAlpha = 0.35 + r() * 0.5;
-    g.fillStyle = theme.ground[1 + (i % 2)];
-    const s = 1 + r() * 2.5; g.fillRect(r() * S, r() * S, s, s);
-  }
-  g.globalAlpha = 1;
-  return ctx.createPattern(c, 'repeat');
-}
-
 function offsetPaths(track, side) {
   const s = track.s, N = track.N, d = track.wallDist * side;
   const paths = [];
@@ -339,6 +329,7 @@ export class Renderer {
     this.cam = { x: 0, y: 0, z: 1 };
     this.particles = []; this.skids = []; this.time = 0;
     this.quality = 'high'; this.shake = 0;
+    this.sc = new Scenery(this); this.lightSpr = lightSprite();
     this.resize();
   }
   resize() {
@@ -350,13 +341,13 @@ export class Renderer {
   }
   setTrack(track) {
     this.track = track; this.theme = THEMES[track.theme];
-    this.pattern = makeGroundPattern(this.ctx, this.theme, 11);
     const p = new Path2D();
     track.s.forEach((q, i) => (i ? p.lineTo(q.x, q.y) : p.moveTo(q.x, q.y)));
     p.closePath();
     this.road = p;
     this.walls = [...offsetPaths(track, 1), ...offsetPaths(track, -1)];
     this.skids = []; this.particles = [];
+    this.sc.setTrack(track, this.theme);
     const b = track.bounds;
     this.mini = { minX: b.minX - 200, minY: b.minY - 200, w: b.maxX - b.minX + 400, h: b.maxY - b.minY + 400 };
   }
@@ -391,16 +382,16 @@ export class Renderer {
     ctx.setTransform(d * z, 0, 0, d * z, d * ox, d * oy);
     const x0 = cam.x - W / 2 / z - 30, y0 = cam.y - H / 2 / z - 30, x1 = cam.x + W / 2 / z + 30, y1 = cam.y + H / 2 / z + 30;
     this.view = { x0, y0, x1, y1 };
-    ctx.fillStyle = this.pattern; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
-
-    this.drawTrack(ctx);
+    const sc = this.sc;
+    sc.ground(ctx);
+    sc.drawTrack(ctx, this.road, this.walls);
     this.drawSkids(ctx);
     this.drawItems(ctx);
     this.drawGrid(ctx, race);
-    this.drawDecos(ctx, false);
+    sc.lowPass(ctx, dt);
 
-    if (dt > 0) { this.emit(race, dt); this.updateParticles(dt); }
-    this.drawParticles(ctx, false);
+    if (dt > 0) { this.emit(race, dt); sc.emit(dt); this.updateParticles(dt); }
+    this.drawParticles(ctx, 0);
     const gc = race.ghostCar;
     if (gc && gc.visible && race.ghost) {
       drawCar(ctx, getCar(race.ghost.car), '#bfe9ff', gc.x, gc.y, gc.a, { alpha: 0.42, noShadow: true, accent: '#5aa9e6' });
@@ -415,51 +406,17 @@ export class Renderer {
         steer: car.inp.steer, brake: car.inp.brake > 0.1 && vf > 5, accent: car.accent,
       });
     }
-    this.drawParticles(ctx, true);
-    this.drawDecos(ctx, true);
+    this.drawParticles(ctx, 1);
+    sc.tallPass(ctx, race);
+    this.drawParticles(ctx, 2);
+    sc.sky(ctx);
     if (th.night) this.drawNight(race);
+    sc.weather(ctx);
     // vignetta
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     const vg = ctx.createRadialGradient(this.c.width / 2, this.c.height / 2, Math.min(this.c.width, this.c.height) * 0.45, this.c.width / 2, this.c.height / 2, Math.max(this.c.width, this.c.height) * 0.75);
     vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, th.ember ? 'rgba(90,10,0,0.45)' : 'rgba(0,0,0,0.35)');
     ctx.fillStyle = vg; ctx.fillRect(0, 0, this.c.width, this.c.height);
-  }
-
-  drawTrack(ctx) {
-    const tr = this.track, th = this.theme, W = tr.width;
-    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    ctx.strokeStyle = th.runoff; ctx.lineWidth = tr.wallDist * 2; ctx.stroke(this.road);
-    if (th.kerb) {
-      ctx.lineWidth = W + 18; ctx.strokeStyle = th.kerb[0]; ctx.stroke(this.road);
-      ctx.setLineDash([20, 20]); ctx.strokeStyle = th.kerb[1]; ctx.stroke(this.road); ctx.setLineDash([]);
-    } else {
-      ctx.lineWidth = W + 12; ctx.strokeStyle = th.edge; ctx.stroke(this.road);
-    }
-    ctx.lineWidth = W; ctx.strokeStyle = th.road; ctx.stroke(this.road);
-    if (th.kerb) { ctx.lineWidth = W - 10; ctx.strokeStyle = th.edge; ctx.globalAlpha = 0.9; ctx.stroke(this.road); ctx.globalAlpha = 1; ctx.lineWidth = W - 16; ctx.strokeStyle = th.road; ctx.stroke(this.road); }
-    else { ctx.lineWidth = W * 0.55; ctx.strokeStyle = shade(th.road, 0.06); ctx.stroke(this.road); }
-    if (th.line) {
-      ctx.lineWidth = 3; ctx.setLineDash([34, 46]); ctx.strokeStyle = th.line; ctx.globalAlpha = 0.7;
-      ctx.stroke(this.road); ctx.setLineDash([]); ctx.globalAlpha = 1;
-    }
-    // muri
-    ctx.lineCap = 'butt';
-    ctx.save(); ctx.translate(3, 4); ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 11;
-    for (const p of this.walls) ctx.stroke(p);
-    ctx.restore();
-    ctx.lineWidth = 10; ctx.strokeStyle = th.wall[0]; for (const p of this.walls) ctx.stroke(p);
-    ctx.setLineDash([18, 18]); ctx.strokeStyle = th.wall[1]; ctx.lineWidth = 6; for (const p of this.walls) ctx.stroke(p);
-    ctx.setLineDash([]);
-    ctx.lineCap = 'round';
-    // traguardo
-    const s0 = tr.s[0];
-    ctx.save(); ctx.translate(s0.x, s0.y); ctx.rotate(s0.h);
-    const n = 10, sq = W / n;
-    for (let row = 0; row < 2; row++) for (let col = 0; col < n; col++) {
-      ctx.fillStyle = (row + col) % 2 ? '#fff' : '#111';
-      ctx.fillRect(-sq + row * sq, -W / 2 + col * sq, sq, sq);
-    }
-    ctx.restore();
   }
 
   drawGrid(ctx, race) {
@@ -523,16 +480,6 @@ export class Renderer {
 
   inView(x, y, r) { const v = this.view; return x + r > v.x0 && x - r < v.x1 && y + r > v.y0 && y - r < v.y1; }
 
-  drawDecos(ctx, high) {
-    const t = this.time;
-    for (const d of this.track.decos) {
-      if (!this.inView(d.x, d.y, (d.w || d.r) * 1.5 + 20)) continue;
-      const isHigh = d.type === 'tree' || d.type === 'palm' || d.type === 'pine' || d.type === 'building' || d.type === 'lamp' || d.type === 'stand' || d.type === 'umbrella' || d.type === 'flag';
-      if (isHigh !== high) continue;
-      drawDeco(ctx, d, t, this);
-    }
-  }
-
   emit(race, dt) {
     const th = this.theme, P = this.particles;
     const hq = this.quality === 'high';
@@ -557,7 +504,7 @@ export class Renderer {
     }
     if (th.ember && Math.random() < dt * 8) {
       const v = this.view;
-      P.push({ x: v.x0 + Math.random() * (v.x1 - v.x0), y: v.y0 + Math.random() * (v.y1 - v.y0), vx: (Math.random() - 0.5) * 20, vy: -30, life: 2, max: 2, size: 3, grow: 0, color: '#ff8a2a', alpha: 0.9, top: true });
+      P.push({ x: v.x0 + Math.random() * (v.x1 - v.x0), y: v.y0 + Math.random() * (v.y1 - v.y0), vx: (Math.random() - 0.5) * 20, vy: -30, life: 2, max: 2, size: 3, grow: 0, color: '#ff8a2a', alpha: 0.9, sky: true });
     }
     if (P.length > 500) P.splice(0, P.length - 500);
   }
@@ -594,13 +541,14 @@ export class Renderer {
     for (let i = P.length - 1; i >= 0; i--) {
       const p = P[i];
       p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt;
-      p.vx *= 1 - 2 * dt; p.vy *= 1 - 2 * dt; p.size = Math.max(0.5, p.size + p.grow * dt);
+      const dr = 1 - (p.drag ?? 2) * dt;
+      p.vx *= dr; p.vy *= dr; p.size = Math.max(0.5, p.size + p.grow * dt);
       if (p.life <= 0) P.splice(i, 1);
     }
   }
-  drawParticles(ctx, top) {
+  drawParticles(ctx, layer) {
     for (const p of this.particles) {
-      if (!!p.top !== top || !this.inView(p.x, p.y, p.size)) continue;
+      if ((p.sky ? 2 : p.top ? 1 : 0) !== layer || !this.inView(p.x, p.y, p.size)) continue;
       ctx.globalAlpha = p.alpha * Math.max(0, p.life / p.max);
       ctx.fillStyle = p.color;
       ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, 7); ctx.fill();
@@ -617,12 +565,12 @@ export class Renderer {
     lc.globalCompositeOperation = 'destination-out';
     const [z, ox, oy] = this.tf, k = 0.5 / this.dpr;
     lc.setTransform(z * k, 0, 0, z * k, ox * k, oy * k);
+    lc.globalAlpha = 0.85;
     for (const l of this.track.lights) {
       if (!this.inView(l.x, l.y, l.r)) continue;
-      const g = lc.createRadialGradient(l.x, l.y, 0, l.x, l.y, l.r);
-      g.addColorStop(0, 'rgba(0,0,0,0.85)'); g.addColorStop(1, 'rgba(0,0,0,0)');
-      lc.fillStyle = g; lc.beginPath(); lc.arc(l.x, l.y, l.r, 0, 7); lc.fill();
+      lc.drawImage(this.lightSpr, l.x - l.r, l.y - l.r, l.r * 2, l.r * 2);
     }
+    lc.globalAlpha = 1;
     const cars = race.cars.slice();
     if (race.ghostCar && race.ghostCar.visible) cars.push(race.ghostCar);
     for (const c of cars) {
@@ -642,18 +590,9 @@ export class Renderer {
     const ctx = this.ctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(L, 0, 0, this.c.width, this.c.height);
-    // luci dei lampioni (bagliore additivo)
+    // luci di lampioni, finestre e insegne (bagliore additivo)
     ctx.setTransform(this.tf[0], 0, 0, this.tf[0], this.tf[1], this.tf[2]);
-    ctx.globalCompositeOperation = 'lighter';
-    for (const d of this.track.decos) {
-      if (d.type !== 'lamp' || !this.inView(d.x, d.y, 30)) continue;
-      ctx.fillStyle = 'rgba(255,210,120,0.55)'; ctx.beginPath(); ctx.arc(d.x, d.y, 9, 0, 7); ctx.fill();
-    }
-    for (const d of this.track.decos) {
-      if (d.type !== 'building' || !this.inView(d.x, d.y, d.w)) continue;
-      drawWindows(ctx, d);
-    }
-    ctx.globalCompositeOperation = 'source-over';
+    this.sc.glow(ctx);
   }
 
   drawMinimap(mc, race) {
@@ -672,14 +611,6 @@ export class Renderer {
     for (const c of race.cars) if (!c.isPlayer) dot(c.x, c.y, 3.5, c.color, true);
     if (race.player) dot(race.player.x, race.player.y, 5, '#ff2d55', true);
   }
-}
-
-function drawWindows(ctx, d) {
-  ctx.save(); ctx.translate(d.x, d.y); ctx.rotate(d.rot);
-  const r = rng(Math.floor(d.v * 1e6));
-  ctx.fillStyle = 'rgba(255,215,120,0.55)';
-  for (let x = -d.w / 2 + 8; x < d.w / 2 - 8; x += 14) for (let y = -d.h / 2 + 8; y < d.h / 2 - 8; y += 14) if (r() < 0.35) ctx.fillRect(x, y, 6, 6);
-  ctx.restore();
 }
 
 export function drawDeco(ctx, d, t, R) {
@@ -708,7 +639,7 @@ export function drawDeco(ctx, d, t, R) {
       break;
     }
     case 'umbrella': {
-      ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.beginPath(); ctx.arc(5, 6, r, 0, 7); ctx.fill();
+      if (!d.ns) { ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.beginPath(); ctx.arc(5, 6, r, 0, 7); ctx.fill(); }
       const cols = [['#ff595e', '#fff'], ['#1982c4', '#fff'], ['#ffca3a', '#ff595e'], ['#8ac926', '#fff']][Math.floor(d.v * 4)];
       for (let k = 0; k < 8; k++) {
         ctx.fillStyle = cols[k % 2]; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r, d.rot + (k * Math.PI) / 4, d.rot + ((k + 1) * Math.PI) / 4); ctx.fill();
@@ -729,7 +660,7 @@ export function drawDeco(ctx, d, t, R) {
       break;
     }
     case 'cactus': {
-      ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.beginPath(); ctx.arc(4, 5, r * 0.8, 0, 7); ctx.fill();
+      if (!d.ns) { ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.beginPath(); ctx.arc(4, 5, r * 0.8, 0, 7); ctx.fill(); }
       ctx.rotate(d.rot);
       ctx.fillStyle = '#3f7d3a'; ctx.beginPath(); ctx.arc(0, 0, r * 0.55, 0, 7); ctx.fill();
       ctx.fillRect(-r, -r * 0.18, r * 2, r * 0.36);
@@ -881,8 +812,32 @@ export function drawTrackPreview(canvas, track) {
   ctx.save();
   ctx.translate((W - (b.maxX - b.minX) * sc) / 2 - b.minX * sc, (H - (b.maxY - b.minY) * sc) / 2 - b.minY * sc);
   ctx.scale(sc, sc);
+  const scn = track.scene;
+  if (scn) {
+    const AC = { sea: '#2fa8d4', harbor: '#1f5a70', lake: '#2b6f98', oasis: '#1f9db3', ice: '#cdeaf6', park: '#2f5a32', parking: '#5a5e64' };
+    for (const a of scn.areas) {
+      ctx.fillStyle = AC[a.kind] || 'rgba(0,0,0,0.2)'; ctx.beginPath();
+      for (let i = 0; i < a.pts.length; i += 2) i ? ctx.lineTo(a.pts[i], a.pts[i + 1]) : ctx.moveTo(a.pts[i], a.pts[i + 1]);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    for (const r of scn.rivers) {
+      ctx.strokeStyle = { lava: '#ff5a10', creek: '#3b88b5', wash: '#c38d58', rail: '#6b6660' }[r.kind]; ctx.lineWidth = r.w * 1.6; ctx.beginPath();
+      for (let i = 0; i < r.pts.length; i += 2) i ? ctx.lineTo(r.pts[i], r.pts[i + 1]) : ctx.moveTo(r.pts[i], r.pts[i + 1]);
+      ctx.stroke();
+    }
+    for (const p of scn.props) {
+      if (p.pts) { ctx.fillStyle = '#b8653a'; ctx.beginPath(); for (let i = 0; i < p.pts.length; i += 2) i ? ctx.lineTo(p.pts[i], p.pts[i + 1]) : ctx.moveTo(p.pts[i], p.pts[i + 1]); ctx.fill(); }
+      else if (p.type === 'cone') { ctx.fillStyle = '#3a2a24'; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill(); ctx.fillStyle = '#ff7b1a'; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 0.22, 0, 7); ctx.fill(); }
+      else if (p.type === 'box') {
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+        ctx.fillStyle = { building: '#596172', container: ['#c0392b', '#2471a3', '#d68910', '#1e8449'][Math.floor(p.v * 4)], warehouse: '#9aa3ab', chalet: '#8a5a3a', cabin: '#7a4e2a', tower: '#e63946' }[p.kind];
+        ctx.fillRect(-p.w / 2, -p.l / 2, p.w, p.l); ctx.restore();
+      } else if (p.type === 'ship') { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = '#22303f'; ctx.fillRect(-p.len / 2, -p.wid / 2, p.len, p.wid); ctx.restore(); }
+    }
+  }
   for (const d of track.decos) {
-    if (d.type === 'lamp' || d.type === 'tires' || d.type === 'flag') continue;
+    if (d.type === 'lamp' || d.type === 'tires' || d.type === 'flag' || d.type === 'flowers') continue;
     ctx.fillStyle = { tree: '#2f6d2a', palm: '#3fa34a', pine: '#2d5a3d', building: '#5c6270', container: '#c0392b', lava: '#ff7b1a', cactus: '#3f7d3a', stand: '#9aa3ad' }[d.type] || 'rgba(0,0,0,0.18)';
     ctx.beginPath(); ctx.arc(d.x, d.y, d.w ? d.w * 0.5 : d.r, 0, 7); ctx.fill();
   }

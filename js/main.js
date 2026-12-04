@@ -703,4 +703,4 @@ show('main', { push: false });
 requestAnimationFrame(frame);
 
 // esposto per i test automatici
-window.__turbo = { app, settings, input, startRace, quickRace, autopilot: false };
+window.__turbo = { app, settings, input, renderer, startRace, quickRace, autopilot: false };

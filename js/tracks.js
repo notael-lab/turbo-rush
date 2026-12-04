@@ -1,4 +1,5 @@
 import { rng, hashStr, clamp } from './util.js';
+import { buildScenery } from './scenery.js';
 
 export const SCALE = 40;
 const SPACING = 16;
@@ -20,13 +21,13 @@ export const THEMES = {
     label: 'Città di notte', night: true, ground: ['#3b4049', '#353941', '#42474f'], runoff: '#4a4f58', road: '#26282d', edge: '#d8d8d8',
     line: '#e8d34a', kerb: ['#d9d9d9', '#55585e'], wall: ['#9aa0a8', '#5f646c'], grip: 1, surface: 'Asfalto',
     dust: '#666a72', skid: 'rgba(0,0,0,0.45)', tires: false, lamps: true,
-    decos: { building: 9, tree: 1.2 },
+    decos: {},
   },
   forest: {
     label: 'Foresta', ground: ['#4c8a36', '#468232', '#57983f'], runoff: '#5c9a42', road: '#585c63', edge: '#f2f2f2',
     line: '#f2f2f2', kerb: ['#d33a2f', '#ffffff'], wall: ['#e8e8e8', '#d33a2f'], grip: 1, surface: 'Asfalto',
     dust: '#6b5a3a', skid: 'rgba(20,20,20,0.30)', tires: true,
-    decos: { tree: 15, bush: 6, log: 1.2 },
+    decos: { tree: 15, bush: 6, log: 1.2, flowers: 3 },
   },
   snow: {
     label: 'Neve e ghiaccio', ground: ['#eef3f7', '#e2eaf1', '#f8fbfd'], runoff: '#e6eef5', road: '#a9bdcc', edge: '#ffffff',
@@ -44,7 +45,7 @@ export const THEMES = {
     label: 'Porto industriale', ground: ['#8d9094', '#868a8e', '#989b9f'], runoff: '#7b7e82', road: '#45474b', edge: '#f2c230',
     line: '#f2f2f2', kerb: ['#f2c230', '#222222'], wall: ['#f2c230', '#222222'], grip: 1, surface: 'Asfalto',
     dust: '#a7a9ac', skid: 'rgba(0,0,0,0.40)', tires: false,
-    decos: { container: 6, barrel: 4, crate: 3 },
+    decos: { barrel: 3, crate: 2.5 },
   },
   volcano: {
     label: 'Vulcano', ground: ['#3a2b27', '#33261f', '#45332b'], runoff: '#2a1e1a', road: '#6a4a3a', edge: '#8e6450',
@@ -220,83 +221,7 @@ export function buildTrack(def) {
     track.items.push({ type: hz.type, seg: i, x: p.x + p.nx * off, y: p.y + p.ny * off, h: p.h, r, v: R() });
   }
 
-  // decorazioni
-  const distToTrack = (x, y) => {
-    let best = Infinity;
-    for (let i = 0; i < N; i += 2) { const dx = s[i].x - x, dy = s[i].y - y; const d = dx * dx + dy * dy; if (d < best) best = d; }
-    return Math.sqrt(best);
-  };
-  const decos = track.decos;
-  const fits = (x, y, r) => {
-    for (const d of decos) { const rr = (d.r + r) * 0.75; if (Math.abs(d.x - x) < rr && Math.abs(d.y - y) < rr && Math.hypot(d.x - x, d.y - y) < rr) return false; }
-    return true;
-  };
-  const add = (d) => { decos.push(d); return d; };
-
-  if (theme.lamps) {
-    for (let i = 0; i < N; i += 11) {
-      if (openD[i]) continue;
-      const side = (i / 11) % 2 ? 1 : -1, p = s[i];
-      const off = side * (wallDist + 16);
-      const x = p.x + p.nx * off, y = p.y + p.ny * off;
-      if (distToTrack(x, y) < wallDist + 8) continue;
-      add({ type: 'lamp', x, y, r: 8, rot: p.h, side });
-      track.lights.push({ x: x - p.nx * side * 40, y: y - p.ny * side * 40, r: 190 });
-    }
-  }
-  if (theme.tires) {
-    for (let i = 0; i < N; i += 3) {
-      const p = s[i];
-      if (Math.abs(p.k) < 1 / 420 || openD[i]) continue;
-      const side = -Math.sign(p.k), off = side * (wallDist + 14);
-      const x = p.x + p.nx * off, y = p.y + p.ny * off;
-      if (distToTrack(x, y) < wallDist + 6 || !fits(x, y, 12)) continue;
-      add({ type: 'tires', x, y, r: 12, rot: R() * 6, v: R() });
-    }
-  }
-  if (theme.stands) {
-    const r0 = runs[0] || { a: 0, len: 20 };
-    for (let k = 0; k < Math.min(5, Math.floor(r0.len / 8)); k++) {
-      const i = (r0.a + 4 + k * 8) % N, p = s[i];
-      for (const side of [-1, 1]) {
-        const off = side * (wallDist + 80);
-        const x = p.x + p.nx * off, y = p.y + p.ny * off;
-        if (distToTrack(x, y) < wallDist + 60 || !fits(x, y, 60)) continue;
-        add({ type: 'stand', x, y, r: 66, w: 120, h: 70, rot: p.h, side, v: R() });
-      }
-    }
-  }
-  const types = Object.entries(theme.decos);
-  const totalW = types.reduce((a, [, w]) => a + w, 0);
-  const margin = 420;
-  const area = ((maxX - minX + 2 * margin) * (maxY - minY + 2 * margin)) / 1e6;
-  const target = Math.round(area * totalW);
-  const sizeOf = {
-    palm: [26, 38], umbrella: [16, 22], rock: [10, 22], towel: [12, 14], cactus: [14, 22], drybush: [10, 16],
-    building: [50, 110], tree: [24, 46], bush: [12, 18], log: [18, 26], pine: [22, 38], snowrock: [12, 24], snowman: [12, 14],
-    flag: [6, 6], container: [40, 52], barrel: [9, 11], crate: [12, 16], lava: [40, 80], darkrock: [12, 28], vent: [16, 22],
-  };
-  let tries = 0;
-  while (decos.length < target + track.lights.length && tries++ < target * 12) {
-    let pick = R() * totalW, type = types[0][0];
-    for (const [t, w] of types) { if ((pick -= w) <= 0) { type = t; break; } }
-    const [r0, r1] = sizeOf[type] || [16, 24];
-    const r = r0 + R() * (r1 - r0);
-    const x = minX - margin + R() * (maxX - minX + 2 * margin);
-    const y = minY - margin + R() * (maxY - minY + 2 * margin);
-    const dt = distToTrack(x, y);
-    if (dt < wallDist + 18 + r) continue;
-    if (type === 'towel' || type === 'umbrella') { if (dt > wallDist + 260) continue; }
-    if (!fits(x, y, r)) continue;
-    const d = { type, x, y, r, rot: R() * Math.PI * 2, v: R() };
-    if (type === 'building' || type === 'container') {
-      d.w = r * (1.2 + R() * 0.8); d.h = r * (type === 'container' ? 0.45 : 0.9 + R() * 0.6);
-      d.rot = Math.round(R() * 4) * (Math.PI / 2) + (type === 'container' ? (R() - 0.5) * 0.2 : 0);
-      if (type === 'building') d.rot = 0;
-    }
-    add(d);
-  }
-  decos.sort((a, b) => (a.type === 'lava' || a.type === 'towel' ? -1 : 0) - (b.type === 'lava' || b.type === 'towel' ? -1 : 0));
+  track.scene = buildScenery(track, theme, hashStr(def.id) ^ 0x5eed, runs);
   return track;
 }
 
