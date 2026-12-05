@@ -56,4 +56,6 @@ Protezione del codice (`build.mjs`):
 
 Per un dominio personalizzato: aggiungilo al progetto in Cloudflare, poi in *Settings → Variables and Secrets* crea `ALLOWED_DOMAINS` (es. `turborush.it,www.turborush.it`) e ripubblica.
 
-Il vecchio indirizzo GitHub Pages non si aggiorna più (`.github/workflows/pages.yml` parte solo a mano).
+Indirizzo ufficiale: **https://turbo-rush-game.pages.dev/**
+
+Sul vecchio indirizzo GitHub Pages c'è solo la pagina di trasloco (`trasloco/`), che rimanda al nuovo sito e cancella la vecchia versione offline; smette di esistere quando il repository diventa privato.

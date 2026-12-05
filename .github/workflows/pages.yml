@@ -1,8 +1,12 @@
 name: Pubblica su GitHub Pages
 
-# Il gioco ora è pubblicato da Cloudflare Pages (build protetta, vedi README).
-# GitHub Pages non si aggiorna più a ogni push: resta solo l'avvio manuale.
+# Il gioco ora è pubblicato da Cloudflare Pages: https://turbo-rush-game.pages.dev/
+# Sul vecchio indirizzo GitHub Pages resta solo la pagina di trasloco (cartella trasloco/),
+# che rimanda al nuovo sito e cancella la vecchia versione offline.
 on:
+  push:
+    branches: [main]
+    paths: ['trasloco/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -27,6 +31,6 @@ jobs:
           enablement: true
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: trasloco
       - id: deployment
         uses: actions/deploy-pages@v4
