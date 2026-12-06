@@ -2,7 +2,7 @@
   "id": "/turbo-rush/",
   "name": "Turbo Rush",
   "short_name": "Turbo Rush",
-  "description": "Corse arcade con visuale dall'alto: gara singola, Gran Premio e Sfida Fantasma. Si gioca anche offline.",
+  "description": "Monoposto con visuale dall'alto su sei circuiti leggendari: gara singola, campionato e sfida fantasma. Si gioca anche offline.",
   "lang": "it",
   "dir": "ltr",
   "start_url": "./?source=pwa",
@@ -24,9 +24,9 @@
     { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Gioca subito", "short_name": "Gioca", "description": "Auto e pista a sorpresa, si parte subito", "url": "./?go=quick", "icons": [{ "src": "icons/shortcut-quick.png", "sizes": "96x96", "type": "image/png" }] },
-    { "name": "Gran Premio", "short_name": "Gran Premio", "description": "Più circuiti, classifica a punti", "url": "./?go=gp", "icons": [{ "src": "icons/shortcut-gp.png", "sizes": "96x96", "type": "image/png" }] },
-    { "name": "Sfida fantasma", "short_name": "Fantasma", "description": "Batti il tuo giro migliore", "url": "./?go=ghost", "icons": [{ "src": "icons/shortcut-ghost.png", "sizes": "96x96", "type": "image/png" }] }
+    { "name": "Gioca subito", "short_name": "Gioca", "description": "Scuderia e circuito a sorpresa, si parte subito", "url": "./?go=quick", "icons": [{ "src": "icons/shortcut-quick.png", "sizes": "96x96", "type": "image/png" }] },
+    { "name": "Campionato", "short_name": "Campionato", "description": "Più Gran Premi, classifica a punti", "url": "./?go=gp", "icons": [{ "src": "icons/shortcut-gp.png", "sizes": "96x96", "type": "image/png" }] },
+    { "name": "Sfida fantasma", "short_name": "Fantasma", "description": "Giro secco contro il tuo giro migliore", "url": "./?go=ghost", "icons": [{ "src": "icons/shortcut-ghost.png", "sizes": "96x96", "type": "image/png" }] }
   ],
   "screenshots": [
     { "src": "screenshots/wide-1.jpg", "sizes": "1280x720", "type": "image/jpeg", "form_factor": "wide", "label": "Gara sulla costa tra palme e ombrelloni" },

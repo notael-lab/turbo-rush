@@ -1,5 +1,5 @@
 import { TRACKS, CUPS, THEMES, getTrack } from './tracks.js';
-import { CARS, carStats, getCar } from './cars.js';
+import { TEAMS, teamSpec, getTeam, teamStats, driverCode } from './cars.js';
 import { createRace, stepRace, resetCar, POINTS, ghostFromLap } from './race.js';
 import { DT, forwardSpeed } from './physics.js';
 import { makeAI, DIFFICULTY, aiControl } from './ai.js';
@@ -14,11 +14,13 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
-const DRIVERS = ['Vortex', 'Luna', 'Rocco', 'Mika', 'Zara', 'Bruno', 'Kira', 'Dante', 'Nina', 'Axel', 'Sole', 'Tito'];
-const FIELD = 6;
+const PLAYER_SLOT = 6; // in gara singola si parte settimi
+const GP_LEN = { short: 'Breve', normal: 'Normale', long: 'Lunga' };
+// giri per gara: la durata "normale" è quella del circuito (Spa, lunga 7 km, ne ha uno in meno)
+const lapsFor = (def, len) => (len === 'short' ? 1 : len === 'long' ? def.laps * 2 : def.laps);
 
 const settings = Object.assign(
-  { sound: true, vibration: true, autoGas: true, touch: 'auto', steer: 'halves', quality: 'high', laps: 3, ghostLaps: 5, difficulty: 1, car: null, liveries: {}, races: 0 },
+  { sound: true, vibration: true, autoGas: true, touch: 'auto', steer: 'halves', quality: 'high', laps: 3, ghostLaps: 5, difficulty: 1, team: null, gpLen: 'normal', races: 0 },
   load('settings', {}),
 );
 const saveSettings = () => save('settings', settings);
@@ -120,9 +122,9 @@ document.addEventListener('pointerdown', () => sound.unlock(), { once: false, pa
 function act(a) {
   switch (a) {
     case 'quick': return quickRace();
-    case 'single': app.session = { type: 'single' }; return openCarSelect();
+    case 'single': app.session = { type: 'single' }; return openTeamSelect();
     case 'gp': app.session = { type: 'gp' }; return openCupSelect();
-    case 'ghost': app.session = { type: 'ghost' }; return openCarSelect();
+    case 'ghost': app.session = { type: 'ghost' }; return openTeamSelect();
     case 'options': return openOptions();
     case 'help': return show('help');
     case 'fullscreen': return toggleFullscreen();
@@ -134,61 +136,50 @@ function act(a) {
   }
 }
 
-/* ---------------- Scelta auto ---------------- */
+/* ---------------- Scelta scuderia ---------------- */
 
-function liveryOf(spec) { return spec.colors[settings.liveries[spec.id] || 0] || spec.colors[0]; }
-
-function drawCarPreview(cv, spec, color) {
+function drawCarPreview(cv, spec, color, accent, num) {
   const ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
   const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, '#2c3150'); g.addColorStop(1, '#15182a');
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 2;
   for (let x = -H; x < W; x += 26) { ctx.beginPath(); ctx.moveTo(x, H); ctx.lineTo(x + H, 0); ctx.stroke(); }
+  ctx.fillStyle = accent; ctx.globalAlpha = 0.18; ctx.fillRect(0, H - 10, W, 10); ctx.globalAlpha = 1;
   const sc = Math.min((W * 0.62) / spec.len, (H * 0.62) / spec.wid) * 0.82;
   ctx.save(); ctx.translate(W / 2, H / 2 + 4); ctx.scale(sc, sc);
-  drawCar(ctx, spec, color, 0, 0, -0.32, { steer: 0.4 });
+  drawCar(ctx, spec, color, 0, 0, -0.32, { steer: 0.4, accent, num });
   ctx.restore();
 }
 
-function openCarSelect() {
+function openTeamSelect() {
   const grid = $('#car-grid');
   grid.innerHTML = '';
   const t = app.session.type;
-  $('#car-sub').textContent = t === 'gp' ? `Gran Premio · ${app.session.cup.name}` : t === 'ghost' ? 'Sfida fantasma' : 'Gara singola';
-  for (const c of CARS) {
+  $('#car-sub').textContent = t === 'gp' ? `Campionato · ${app.session.cup.name}` : t === 'ghost' ? 'Sfida fantasma' : 'Gara singola';
+  for (const team of TEAMS) {
+    const spec = teamSpec(team);
     const card = document.createElement('div');
-    card.className = 'card' + (c.id === settings.car ? ' selected' : '');
-    card.tabIndex = 0; card.setAttribute('role', 'button'); card.setAttribute('aria-label', c.name);
+    card.className = 'card team' + (team.id === settings.team ? ' selected' : '');
+    card.tabIndex = 0; card.setAttribute('role', 'button'); card.setAttribute('aria-label', team.name);
+    card.style.borderTop = `4px solid ${team.color === '#f4f4f4' ? team.accent : team.color}`;
     const cv = document.createElement('canvas'); cv.width = 420; cv.height = 200;
-    drawCarPreview(cv, c, liveryOf(c));
+    drawCarPreview(cv, spec, team.color, team.accent, team.nums[0]);
     card.append(cv);
-    const sw = document.createElement('div'); sw.className = 'swatches';
-    c.colors.forEach((col, i) => {
-      const s = document.createElement('span'); s.style.background = col;
-      if ((settings.liveries[c.id] || 0) === i) s.classList.add('on');
-      s.addEventListener('click', (e) => {
-        e.stopPropagation(); settings.liveries[c.id] = i; saveSettings();
-        sw.querySelectorAll('span').forEach((x, j) => x.classList.toggle('on', j === i));
-        drawCarPreview(cv, c, col); sound.play('move');
-      });
-      sw.append(s);
-    });
-    card.append(sw);
     const info = document.createElement('div');
-    info.innerHTML = `<h3>${esc(c.name)}</h3><p>${esc(c.desc)}</p>`;
+    info.innerHTML = `<h3>${esc(team.name)}</h3><div class="team-meta"><span>${esc(team.base)}</span><span>#${team.nums[0]} Tu</span><span>#${team.nums[1]} ${esc(team.drivers[1])}</span></div><p>${esc(team.desc)}</p>`;
     card.append(info);
     const st = document.createElement('div'); st.className = 'stats';
-    for (const [label, v] of carStats(c)) st.innerHTML += `<span>${label}</span><div class="stat-bar"><i style="width:${Math.round(v * 100)}%"></i></div>`;
+    for (const [label, v] of teamStats(team)) st.innerHTML += `<span>${label}</span><div class="stat-bar"><i style="width:${Math.round(v * 100)}%"></i></div>`;
     card.append(st);
-    card.addEventListener('click', () => pickCar(c.id));
+    card.addEventListener('click', () => pickTeam(team.id));
     grid.append(card);
   }
   show('car');
 }
 
-function pickCar(id) {
-  settings.car = id; saveSettings();
+function pickTeam(id) {
+  settings.team = id; saveSettings();
   if (app.session.type === 'gp') startGP();
   else openTrackSelect();
 }
@@ -232,9 +223,10 @@ function openTrackSelect() {
     card.append(cv);
     const rec = bestLap(def.id), g = ghostFor(def.id);
     const info = document.createElement('div');
-    info.innerHTML = `<h3>${esc(def.name)}</h3>
-      <div class="tags"><span class="tagp">${th.label}</span><span class="tagp">${th.surface}</span><span class="tagp">${tr.km.toFixed(3).replace('.', ',')} km</span>
-      ${rec ? `<span class="tagp rec">Record ${fmtTime(rec.time)}</span>` : ''}${ghost && g ? '<span class="tagp ghost">👻 fantasma</span>' : ''}</div>`;
+    info.innerHTML = `<h3>${def.flag || ''} ${esc(def.name)}</h3>
+      <div class="tags"><span class="tagp">${esc(def.kind || th.label)}</span><span class="tagp">${tr.km.toFixed(3).replace('.', ',')} km</span><span class="tagp">${tr.corners.length} curve</span>
+      ${rec ? `<span class="tagp rec">Record ${fmtTime(rec.time)}</span>` : ''}${ghost && g ? '<span class="tagp ghost">👻 fantasma</span>' : ''}</div>
+      <p>${esc(def.desc || '')}</p>`;
     card.append(info);
     card.addEventListener('click', () => startFromTrack(def.id));
     grid.append(card);
@@ -242,32 +234,46 @@ function openTrackSelect() {
   show('track');
 }
 
+function playerEntry(teamId) {
+  const t = getTeam(teamId);
+  return { spec: teamSpec(t), color: t.color, accent: t.accent, name: 'Tu', code: 'TU', num: t.nums[0], team: t.id, isPlayer: true };
+}
+
 function startFromTrack(trackId) {
-  const spec = getCar(settings.car || 'scintilla');
+  const team = settings.team || TEAMS[0].id;
   if (app.session.type === 'ghost') {
-    startRace({ trackId, laps: settings.ghostLaps, mode: 'ghost', difficulty: 1, kind: 'ghost', entrants: [{ spec, color: liveryOf(spec), name: 'Tu', isPlayer: true }] });
+    startRace({ trackId, laps: settings.ghostLaps, mode: 'ghost', difficulty: 1, kind: 'ghost', entrants: [playerEntry(team)] });
   } else {
-    startRace({ trackId, laps: settings.laps, mode: 'race', difficulty: settings.difficulty, kind: 'single', entrants: makeField(spec, liveryOf(spec), settings.difficulty) });
+    startRace({ trackId, laps: settings.laps, mode: 'race', difficulty: settings.difficulty, kind: 'single', entrants: makeField(team) });
   }
 }
 
-function makeField(spec, color, difficulty) {
-  const names = shuffle(DRIVERS);
-  const others = shuffle(CARS.filter((c) => c.id !== spec.id));
-  const field = [];
-  for (let i = 0; i < FIELD - 1; i++) {
-    const s = others[i % others.length];
-    field.push({ spec: s, color: s.colors[i >= others.length ? 1 : 0], name: names[i] });
+// le 12 monoposto: due per scuderia; il giocatore prende il posto del primo pilota della sua
+function entrantsFor(teamId) {
+  const list = [];
+  for (const t of TEAMS) {
+    const spec = teamSpec(t);
+    t.drivers.forEach((name, k) => {
+      if (t.id === teamId && k === 0) return list.push(playerEntry(t.id));
+      list.push({ spec, color: t.color, accent: t.accent, name, code: driverCode(name), num: t.nums[k], team: t.id });
+    });
   }
-  field.splice(3, 0, { spec, color, name: 'Tu', isPlayer: true });
+  return list;
+}
+
+function makeField(teamId) {
+  const all = entrantsFor(teamId);
+  const field = shuffle(all.filter((e) => !e.isPlayer));
+  const me = all.find((e) => e.isPlayer);
+  if (me) field.splice(PLAYER_SLOT, 0, me);
   return field;
 }
 
 function quickRace() {
-  const spec = settings.car ? getCar(settings.car) : CARS[Math.floor(Math.random() * 4)];
+  const team = settings.team || TEAMS[Math.floor(Math.random() * TEAMS.length)].id;
   const def = TRACKS[Math.floor(Math.random() * TRACKS.length)];
   app.session = { type: 'quick' };
-  startRace({ trackId: def.id, laps: 3, mode: 'race', difficulty: settings.difficulty, kind: 'quick', entrants: makeField(spec, liveryOf(spec), settings.difficulty) });
+  startRace({ trackId: def.id, laps: lapsFor(def, 'normal'), mode: 'race', difficulty: settings.difficulty, kind: 'quick', entrants: makeField(team) });
 }
 
 /* ---------------- Gran Premio ---------------- */
@@ -275,6 +281,7 @@ function quickRace() {
 function openCupSelect() {
   const opts = $('#cup-opts'); opts.innerHTML = '';
   opts.append(segOption('Avversari', DIFFICULTY.map((d, i) => [d.label, i]), settings.difficulty, (v) => (settings.difficulty = v)));
+  opts.append(segOption('Durata gare', Object.entries(GP_LEN).map(([k, v]) => [v, k]), settings.gpLen, (v) => { settings.gpLen = v; openCupSelect(); }));
   const grid = $('#cup-grid'); grid.innerHTML = '';
   const trophies = load('cups', {});
   for (const cup of CUPS) {
@@ -282,9 +289,12 @@ function openCupSelect() {
     card.className = 'card'; card.tabIndex = 0; card.setAttribute('role', 'button');
     card.style.borderTop = `4px solid ${cup.color}`;
     const medal = trophies[cup.id] ? ['', '🥇', '🥈', '🥉'][trophies[cup.id]] || '' : '';
-    card.innerHTML = `<h3>${esc(cup.name)} ${medal}</h3><p>${esc(cup.desc)} · ${cup.laps} giri a gara</p>`;
+    const defs = cup.tracks.map((id) => TRACKS.find((d) => d.id === id));
+    const laps = defs.map((d) => lapsFor(d, settings.gpLen));
+    const lapTxt = laps.every((l) => l === laps[0]) ? `${laps[0]} ${laps[0] === 1 ? 'giro' : 'giri'} a gara` : `${Math.min(...laps)}-${Math.max(...laps)} giri a gara`;
+    card.innerHTML = `<h3>${esc(cup.name)} ${medal}</h3><p>${esc(cup.desc)} · ${cup.tracks.length} gare · ${lapTxt}</p>`;
     const strip = document.createElement('div');
-    strip.style.cssText = `display:grid;grid-template-columns:repeat(${Math.min(4, cup.tracks.length)},1fr);gap:4px`;
+    strip.style.cssText = `display:grid;grid-template-columns:repeat(${Math.min(3, cup.tracks.length)},1fr);gap:4px`;
     for (const id of cup.tracks) {
       const cv = document.createElement('canvas'); cv.width = 160; cv.height = 104;
       drawTrackPreview(cv, getTrack(id));
@@ -293,26 +303,25 @@ function openCupSelect() {
     }
     card.append(strip);
     const list = document.createElement('p');
-    list.textContent = cup.tracks.map((id) => getTrack(id).name).join(' · ');
+    list.textContent = defs.map((d) => `${d.flag || ''} ${d.name}`).join(' · ');
     card.append(list);
-    card.addEventListener('click', () => { app.session.cup = cup; openCarSelect(); });
+    card.addEventListener('click', () => { app.session.cup = cup; openTeamSelect(); });
     grid.append(card);
   }
   show('cup');
 }
 
 function startGP() {
-  const spec = getCar(settings.car);
-  const field = makeField(spec, liveryOf(spec), settings.difficulty);
-  app.gp = { cup: app.session.cup, idx: 0, difficulty: settings.difficulty, drivers: field.map((e) => ({ ...e, points: 0, places: [] })) };
+  const field = makeField(settings.team || TEAMS[0].id);
+  app.gp = { cup: app.session.cup, idx: 0, difficulty: settings.difficulty, len: settings.gpLen, drivers: field.map((e) => ({ ...e, points: 0, places: [] })) };
   runGPRace();
 }
 
 function runGPRace() {
-  const gp = app.gp;
+  const gp = app.gp, def = TRACKS.find((d) => d.id === gp.cup.tracks[gp.idx]);
   // dalla seconda gara si parte in ordine inverso di classifica
   const order = gp.idx === 0 ? gp.drivers.slice() : gp.drivers.slice().sort((a, b) => a.points - b.points);
-  startRace({ trackId: gp.cup.tracks[gp.idx], laps: gp.cup.laps, mode: 'race', difficulty: gp.difficulty, kind: 'gp', entrants: order });
+  startRace({ trackId: def.id, laps: lapsFor(def, gp.len), mode: 'race', difficulty: gp.difficulty, kind: 'gp', entrants: order });
 }
 
 /* ---------------- Gara ---------------- */
@@ -338,12 +347,13 @@ function startRace(cfg) {
   $('.pos').style.display = cfg.mode === 'ghost' ? 'none' : '';
   $('#hud-standings').style.display = cfg.mode === 'ghost' ? 'none' : '';
   $('#hud-msg').className = 'msg'; $('#hud-count').textContent = '';
+  setLights(0, cfg.mode !== 'attract');
   updateTouchVisibility();
   settings.races++; saveSettings();
   if (settings.races <= 3) {
     const hint = input.lastDevice === 'touch' ? (settings.steer === 'drag' ? 'Tieni il dito giù e trascina per sterzare (meglio in basso)' : 'Tocca a sinistra o a destra per sterzare') : input.lastDevice === 'pad' ? 'RT accelera · levetta sterza' : '↑ accelera · ← → sterza · Spazio derapa';
-    showMsg(cfg.mode === 'ghost' ? 'SFIDA FANTASMA' : track.name, hint, 3);
-  } else showMsg(track.name, cfg.mode === 'ghost' ? (ghost ? `Fantasma: ${fmtTime(ghost.time)}` : 'Imposta il primo tempo!') : `${cfg.laps} ${cfg.laps === 1 ? 'giro' : 'giri'}`, 2.6);
+    showMsg(cfg.mode === 'ghost' ? 'SFIDA FANTASMA' : track.name, hint, 4.5, '', 'low');
+  } else showMsg(`${track.def.flag || ''} ${track.name}`, cfg.mode === 'ghost' ? (ghost ? `Fantasma: ${fmtTime(ghost.time)}` : 'Imposta il primo tempo!') : `${cfg.laps} ${cfg.laps === 1 ? 'giro' : 'giri'} · ${(track.km * cfg.laps).toFixed(1).replace('.', ',')} km`, 4, '', 'low');
 }
 
 function pauseGame() {
@@ -375,12 +385,18 @@ $('#btn-reset').addEventListener('click', (e) => { e.stopPropagation(); doReset(
 
 /* ---------------- HUD e messaggi ---------------- */
 
-let msgTimer = 0, countTimer = 0;
-function showMsg(text, sub = '', dur = 1.6, cls = '') {
+let msgTimer = 0, countTimer = 0, lightsTimer = 0;
+function showMsg(text, sub = '', dur = 1.6, cls = '', pos = '') {
   const m = $('#hud-msg');
   m.innerHTML = esc(text) + (sub ? `<small class="${cls}">${esc(sub)}</small>` : '');
-  m.classList.remove('show'); void m.offsetWidth; m.classList.add('show');
+  m.className = 'msg' + (pos ? ' ' + pos : ''); void m.offsetWidth; m.classList.add('show');
   msgTimer = dur;
+}
+// semaforo di partenza nell'HUD: n luci accese su cinque
+function setLights(n, visible = true) {
+  const L = $('#hud-lights');
+  L.classList.toggle('show', visible);
+  [...L.children].forEach((el, i) => el.classList.toggle('on', i < n));
 }
 function showCount(t) {
   const c = $('#hud-count');
@@ -397,6 +413,7 @@ function updateHUD(race, dt) {
   const p = race.player;
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) $('#hud-msg').classList.remove('show'); }
   if (countTimer > 0) { countTimer -= dt; if (countTimer <= 0) $('#hud-count').textContent = ''; }
+  if (lightsTimer > 0) { lightsTimer -= dt; if (lightsTimer <= 0) setLights(0, false); }
   if (!p) return;
   setText('hud-pos', String(p.rank));
   setText('hud-lap', `${Math.min(p.lapsDone + 1, race.laps)}/${race.laps}`);
@@ -412,12 +429,26 @@ function updateHUD(race, dt) {
     const key = race.order.map((c) => c.id).join(',');
     if (app.hudCache.st !== key) {
       app.hudCache.st = key;
-      $('#hud-standings').innerHTML = race.order.map((c, i) => `<div class="${c.isPlayer ? 'me' : ''}">${i + 1}. <i style="background:${c.color}"></i>${esc(c.name)}</div>`).join('');
+      $('#hud-standings').innerHTML = race.order.map((c, i) => `<div class="${c.isPlayer ? 'me' : ''}"><b>${i + 1}</b><i style="background:${c.color === '#f4f4f4' ? c.accent : c.color}"></i>${esc(c.code || c.name)}</div>`).join('');
     }
   }
+  setText('hud-corner', nextCorner(race.track, p));
   if (p.wrongT > 1 && msgTimer <= 0) showMsg('CONTROMANO!', 'Gira l\'auto', 0.6);
   if (input.steerMode === 'drag' && input.touchMode) updateDragUI();
   if (++miniFrame % 2 === 0) renderer.drawMinimap($('#minimap').getContext('2d'), race);
+}
+
+// nome della curva in arrivo (o di quella in cui si è), con anticipo che cresce con la velocità
+function nextCorner(tr, p) {
+  if (!tr.corners || !tr.corners.length || p.seg < 0) return '';
+  const N = tr.N, ahead = 30 + Math.hypot(p.vx, p.vy) * 0.08;
+  let best = null, bd = Infinity;
+  for (const c of tr.corners) {
+    let d = (c.i - p.seg + N) % N;
+    if (d > N - 6) d -= N;
+    if (d <= ahead && d < bd) { bd = d; best = c; }
+  }
+  return best ? '▸ ' + best.name : '';
 }
 
 const dragUI = $('#drag-ui');
@@ -441,8 +472,8 @@ function handleEvents(race, audible) {
   const p = race.player;
   for (const e of race.events) {
     switch (e.type) {
-      case 'beep': if (audible) { sound.play('beep'); showCount(String(e.n)); } break;
-      case 'go': if (audible) { sound.play('go'); showCount('VIA!'); } break;
+      case 'light': if (audible) { sound.play('beep'); setLights(e.n); } break;
+      case 'go': if (audible) { sound.play('go'); setLights(0); lightsTimer = 0.7; showCount('VIA!'); } break;
       case 'wall':
         if (renderer.inView(e.x, e.y, 50)) renderer.sparks(e.x, e.y, e.power);
         if (audible && e.car === p) { sound.play('wall', e.power); renderer.addShake(e.power / 70); vibrate(Math.min(60, e.power / 6)); input.rumble(Math.min(1, e.power / 400), 120); }
@@ -525,9 +556,10 @@ function showResults() {
     $('#res-title').textContent = p.place === 1 ? '🏆 Vittoria!' : `${p.place}° posto`;
     $('#res-sub').textContent = `${tr.name} · ${race.laps} ${race.laps === 1 ? 'giro' : 'giri'}` + (gp ? ` · ${app.gp.cup.name}, gara ${app.gp.idx + 1} di ${app.gp.cup.tracks.length}` : '');
     const lead = race.order[0].finishTime;
-    T.innerHTML = `<tr><th></th><th>Pilota</th><th>Auto</th><th>Tempo</th><th>Giro migliore</th>${gp ? '<th>Punti</th>' : ''}</tr>` + race.order.map((c, i) => `
-      <tr class="${c.isPlayer ? 'me' : ''}"><td class="pos">${i + 1}</td><td><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</td><td>${esc(c.spec.name)}</td>
-      <td class="num">${i === 0 ? fmtTime(c.finishTime) : '+' + (c.finishTime - lead).toFixed(2) + (c.estimated ? '*' : '')}</td><td class="num">${fmtTime(c.bestLap)}</td>${gp ? `<td class="pts">+${POINTS[i] || 0}</td>` : ''}</tr>`).join('');
+    const fl = Math.min(...race.order.map((c) => c.bestLap ?? Infinity));
+    T.innerHTML = `<tr><th></th><th>Pilota</th><th>Scuderia</th><th>Tempo</th><th>Giro migliore</th>${gp ? '<th>Punti</th>' : ''}</tr>` + race.order.map((c, i) => `
+      <tr class="${c.isPlayer ? 'me' : ''}"><td class="pos">${i + 1}</td><td><span class="dot" style="background:${c.color}"></span><span class="num-tag">${c.num || ''}</span>${esc(c.name)}</td><td>${esc(c.spec.name)}</td>
+      <td class="num">${i === 0 ? fmtTime(c.finishTime) : '+' + (c.finishTime - lead).toFixed(2) + (c.estimated ? '*' : '')}</td><td class="num${c.bestLap === fl ? ' fl' : ''}">${fmtTime(c.bestLap)}</td>${gp ? `<td class="pts">${POINTS[i] ? '+' + POINTS[i] : ''}</td>` : ''}</tr>`).join('');
     if (gp) {
       btn('Classifica ▶', showStandings, true);
     } else {
@@ -545,7 +577,7 @@ function showStandings() {
   const st = gp.drivers.slice().sort((a, b) => b.points - a.points || a.places[a.places.length - 1] - b.places[b.places.length - 1]);
   const me = st.findIndex((d) => d.isPlayer) + 1;
   const T = $('#res-table'), A = $('#res-actions');
-  $('#res-title').textContent = last ? (me === 1 ? '🏆 Coppa vinta!' : `Coppa conclusa: ${me}°`) : 'Classifica';
+  $('#res-title').textContent = last ? (me === 1 ? '🏆 Campione del mondo!' : `Campionato concluso: ${me}°`) : 'Classifica piloti';
   $('#res-sub').textContent = `${gp.cup.name} · dopo ${gp.idx + 1} ${gp.idx ? 'gare' : 'gara'} su ${gp.cup.tracks.length}`;
   let html = '';
   if (last) {
@@ -555,9 +587,13 @@ function showStandings() {
     if (me <= 3 && (!trophies[gp.cup.id] || me < trophies[gp.cup.id])) { trophies[gp.cup.id] = me; save('cups', trophies); }
     if (me === 1) sound.play('finish');
   }
-  T.innerHTML = `<tr><th></th><th>Pilota</th><th>Auto</th><th>Piazzamenti</th><th>Punti</th></tr>` + st.map((d, i) => `
-    <tr class="${d.isPlayer ? 'me' : ''}"><td class="pos">${i + 1}</td><td><span class="dot" style="background:${d.color}"></span>${esc(d.name)}</td><td>${esc(d.spec.name)}</td>
-    <td class="num">${d.places.join(' · ')}</td><td class="pts">${d.points}</td></tr>`).join('');
+  const teams = TEAMS.map((t) => ({ t, points: gp.drivers.filter((d) => d.team === t.id).reduce((a, d) => a + d.points, 0) })).sort((a, b) => b.points - a.points);
+  const myTeam = gp.drivers.find((d) => d.isPlayer)?.team;
+  T.innerHTML = `<tr><th></th><th>Pilota</th><th>Scuderia</th><th>Piazzamenti</th><th>Punti</th></tr>` + st.map((d, i) => `
+    <tr class="${d.isPlayer ? 'me' : ''}"><td class="pos">${i + 1}</td><td><span class="dot" style="background:${d.color}"></span><span class="num-tag">${d.num || ''}</span>${esc(d.name)}</td><td>${esc(d.spec.name)}</td>
+    <td class="num">${d.places.join(' · ')}</td><td class="pts">${d.points}</td></tr>`).join('')
+    + `<tr class="sep"><th></th><th colspan="3">Classifica costruttori</th><th>Punti</th></tr>` + teams.map((x, i) => `
+    <tr class="${x.t.id === myTeam ? 'me' : ''}"><td class="pos">${i + 1}</td><td colspan="3"><span class="dot" style="background:${x.t.color}"></span>${esc(x.t.name)}</td><td class="pts">${x.points}</td></tr>`).join('');
   $('.podium')?.remove();
   if (html) T.closest('.table-wrap').insertAdjacentHTML('beforebegin', html);
   A.innerHTML = '';
@@ -570,7 +606,7 @@ function showStandings() {
     btn('Ritirati', quitToMenu);
   } else {
     btn('Menu', quitToMenu, true);
-    btn('↻ Rigioca la coppa', () => { const cup = gp.cup; app.session = { type: 'gp', cup }; startGP(); });
+    btn('↻ Nuovo campionato', () => { const cup = gp.cup; app.session = { type: 'gp', cup }; startGP(); });
   }
   show('results', { push: false });
 }
@@ -639,7 +675,7 @@ if ((!document.documentElement.requestFullscreen && !document.documentElement.we
 
 function startAttract() {
   const def = TRACKS[Math.floor(Math.random() * TRACKS.length)];
-  const entrants = shuffle(CARS).slice(0, 6).map((spec) => ({ spec, color: spec.colors[0], name: spec.name, ai: makeAI(2) }));
+  const entrants = shuffle(entrantsFor(null)).slice(0, 10).map((e) => ({ ...e, ai: makeAI(2) }));
   app.attract = createRace({ track: getTrack(def.id), laps: 999, mode: 'attract', entrants, difficulty: 2 });
   renderer.setTrack(app.attract.track);
   app.attractFocus = 0; app.attractT = 0; app.focusT = 0;

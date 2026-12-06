@@ -32,3 +32,44 @@ export function carStats(c) {
 }
 
 export const getCar = (id) => CARS.find((c) => c.id === id) || CARS[0];
+
+/* ---------- Monoposto e scuderie del Gran Premio (tutte inventate) ---------- */
+// Scala dei circuiti reali: 6 unità = 1 m, quindi 555 unità/s ≈ 333 km/h.
+export const F1_BASE = {
+  type: 'formula', len: 46, wid: 22, maxSpeed: 555, accel: 410, brake: 720, grip: 14, turn: 3.3, mass: 0.75, offroad: 0.12, aLat: 420,
+};
+export const TEAMS = [
+  { id: 'aquila', name: 'Aquila Corse', base: 'Italia', color: '#9e1b32', accent: '#ffffff', drivers: ['L. Ferrandi', 'M. Varga'], tune: { maxSpeed: 562, aLat: 412 },
+    desc: 'Motore potentissimo: la più veloce in rettilineo.' },
+  { id: 'nordlicht', name: 'Nordlicht Racing', base: 'Germania', color: '#2e3440', accent: '#88c0d0', drivers: ['S. Lindqvist', 'J. Brandt'], tune: { accel: 425 },
+    desc: 'Equilibrata e precisa, esce forte dalle curve.' },
+  { id: 'thunder', name: 'Thunder Bay GP', base: 'Regno Unito', color: '#123a7a', accent: '#ffd23f', drivers: ['R. Alvarez', 'D. Kowal'], tune: { aLat: 432, maxSpeed: 548 },
+    desc: 'Tanto carico aerodinamico: imbattibile nelle curve veloci.' },
+  { id: 'sakura', name: 'Sakura Motorsport', base: 'Giappone', color: '#f4f4f4', accent: '#e85a9b', drivers: ['T. Okabe', 'H. Mori'], tune: { accel: 432, maxSpeed: 551 },
+    desc: 'Leggera e scattante: brucia tutti in partenza.' },
+  { id: 'verdant', name: 'Verdant Racing', base: 'Svizzera', color: '#1f8a5b', accent: '#ffffff', drivers: ['E. Novak', 'C. Dubois'], tune: { brake: 780, aLat: 424 },
+    desc: 'Freni formidabili: sorpassi in staccata.' },
+  { id: 'volta', name: 'Volta Racing', base: 'Brasile', color: '#5b2a86', accent: '#27d3f5', drivers: ['A. Costa', 'P. Adeyemi'], tune: { turn: 3.5, grip: 14.6 },
+    desc: 'Agile e precisa nelle chicane e nei tornanti.' },
+];
+// numeri di gara: due per scuderia, nell'ordine dell'elenco
+TEAMS.forEach((t, i) => (t.nums = [i * 2 + 1, i * 2 + 2]));
+// sigla di tre lettere dal cognome, come sulle torri dei tempi
+export const driverCode = (name) => (name === 'Tu' ? 'TU' : name.replace(/^.*\.\s*/, '').normalize('NFD').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase());
+export const teamSpec = (t) => ({ ...F1_BASE, ...t.tune, id: 'f1-' + t.id, name: t.name, colors: [t.color] });
+export const getTeam = (id) => TEAMS.find((t) => t.id === id) || TEAMS[0];
+
+export function teamStats(t) {
+  const s = teamSpec(t);
+  const n = (v, a, b) => Math.max(0.12, Math.min(1, (v - a) / (b - a)));
+  return [
+    ['Velocità', n(s.maxSpeed, 535, 565)],
+    ['Accelerazione', n(s.accel, 395, 435)],
+    ['Frenata', n(s.brake, 680, 790)],
+    ['Curve veloci', n(s.aLat, 405, 435)],
+    ['Agilità', n(s.turn + (s.grip - 14) * 0.5, 3.1, 3.6)],
+  ];
+}
+
+// auto da id (anche le monoposto "f1-<scuderia>" salvate nei fantasmi e nei record)
+export const specById = (id) => (id && id.startsWith('f1-') ? teamSpec(getTeam(id.slice(3))) : getCar(id));

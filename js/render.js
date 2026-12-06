@@ -1,6 +1,6 @@
 import { THEMES } from './tracks.js';
 import { rng, clamp } from './util.js';
-import { getCar } from './cars.js';
+import { specById } from './cars.js';
 import { Scenery, lightSprite } from './scenery-render.js';
 
 export function shade(hex, amt) {
@@ -110,21 +110,33 @@ function paintCar(ctx, spec, color, accent) {
   const outline = () => { ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 0.8; ctx.stroke(); };
   switch (t) {
     case 'formula': {
-      // ali e muso
-      ctx.fillStyle = shade(accent, -0.1);
-      rr(ctx, hl - 4.5, -hw * 0.98, 4, W * 0.98, 1); ctx.fill(); outline();
-      rr(ctx, -hl - 0.5, -hw * 0.88, 6, hw * 1.76, 1.2); ctx.fill(); outline();
-      ctx.fillStyle = bodyGrad(ctx, W * 0.6, color);
-      poly(ctx, [[hl - 2, -1.6], [hl - 2, 1.6], [hl * 0.2, hw * 0.4], [-hl * 0.15, hw * 0.62], [-hl * 0.75, hw * 0.5], [-hl * 0.85, 0], [-hl * 0.75, -hw * 0.5], [-hl * 0.15, -hw * 0.62], [hl * 0.2, -hw * 0.4]]);
+      // monoposto: fondo, ali, muso stretto, pance, cofano motore, abitacolo con halo
+      const dark = shade(color, -0.4);
+      ctx.fillStyle = '#17191d';
+      poly(ctx, [[hl * 0.42, -hw * 0.4], [hl * 0.42, hw * 0.4], [hl * 0.1, hw * 0.8], [-hl * 0.55, hw * 0.8], [-hl * 0.74, hw * 0.48], [-hl * 0.74, -hw * 0.48], [-hl * 0.55, -hw * 0.8], [hl * 0.1, -hw * 0.8]]);
+      ctx.fill();
+      ctx.fillStyle = accent; rr(ctx, hl - 5, -hw * 0.98, 4.4, W * 0.98, 1.2); ctx.fill(); outline();
+      ctx.fillStyle = dark; ctx.fillRect(hl - 5.4, -hw * 0.98, 5, 1.5); ctx.fillRect(hl - 5.4, hw * 0.98 - 1.5, 5, 1.5);
+      ctx.fillStyle = accent; rr(ctx, -hl - 0.5, -hw * 0.82, 5.6, hw * 1.64, 1); ctx.fill(); outline();
+      ctx.fillStyle = dark; ctx.fillRect(-hl - 0.6, -hw * 0.82, 6, 1.4); ctx.fillRect(-hl - 0.6, hw * 0.82 - 1.4, 6, 1.4);
+      ctx.fillStyle = bodyGrad(ctx, W * 0.75, color);
+      poly(ctx, [[hl - 2.5, -1.3], [hl - 2.5, 1.3], [hl * 0.4, hw * 0.3], [hl * 0.14, hw * 0.36], [hl * 0.06, hw * 0.72], [-hl * 0.36, hw * 0.7], [-hl * 0.62, hw * 0.34], [-hl * 0.86, hw * 0.17],
+        [-hl * 0.86, -hw * 0.17], [-hl * 0.62, -hw * 0.34], [-hl * 0.36, -hw * 0.7], [hl * 0.06, -hw * 0.72], [hl * 0.14, -hw * 0.36], [hl * 0.4, -hw * 0.3]]);
       ctx.fill(); outline();
-      ctx.fillStyle = shade(color, 0.35); rr(ctx, -hl * 0.1, -1, hl * 0.95, 2, 1); ctx.fill();
-      ctx.fillStyle = '#0d0f14'; rr(ctx, -hl * 0.38, -hw * 0.34, hl * 0.5, hw * 0.68, 3); ctx.fill();
-      const hg = ctx.createRadialGradient(-hl * 0.18 - 1, -1, 0.5, -hl * 0.18, 0, W * 0.16);
-      hg.addColorStop(0, '#ffffff'); hg.addColorStop(1, shade(accent, -0.1));
-      ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(-hl * 0.18, 0, W * 0.16, 0, 7); ctx.fill();
-      ctx.fillStyle = '#111'; rr(ctx, -hl * 0.12, -W * 0.1, 1.6, W * 0.2, 0.6); ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.font = 'bold 5px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.save(); ctx.translate(hl * 0.45, 0); ctx.rotate(Math.PI / 2); ctx.fillText('7', 0, 0); ctx.restore();
+      ctx.fillStyle = '#0d0f14';
+      for (const sd of [-1, 1]) { rr(ctx, hl * 0.02, sd > 0 ? hw * 0.38 : -hw * 0.7, 2.4, hw * 0.32, 0.8); ctx.fill(); }
+      ctx.fillStyle = accent;
+      rr(ctx, -hl * 0.84, -1.1, hl * 0.62, 2.2, 1); ctx.fill();
+      rr(ctx, hl * 0.28, -0.8, hl * 0.52, 1.6, 0.8); ctx.fill();
+      ctx.fillStyle = '#0d0f14'; rr(ctx, -hl * 0.32, -hw * 0.3, hl * 0.44, hw * 0.6, 3); ctx.fill();
+      const hg = ctx.createRadialGradient(-hl * 0.14 - 1, -1, 0.5, -hl * 0.14, 0, W * 0.15);
+      hg.addColorStop(0, '#ffffff'); hg.addColorStop(1, shade(accent, -0.15));
+      ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(-hl * 0.14, 0, W * 0.15, 0, 7); ctx.fill();
+      ctx.fillStyle = '#111'; rr(ctx, -hl * 0.08, -W * 0.09, 1.4, W * 0.18, 0.6); ctx.fill();
+      // halo
+      ctx.strokeStyle = '#1b1d22'; ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.ellipse(-hl * 0.14, 0, hl * 0.22, hw * 0.36, 0, -Math.PI / 2, Math.PI / 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(hl * 0.08, 0); ctx.lineTo(hl * 0.22, 0); ctx.stroke();
       break;
     }
     case 'kart': {
@@ -268,6 +280,17 @@ export function drawCarSprite(ctx, spec, color, x, y, a) {
   ctx.restore();
 }
 
+// colore leggibile sopra la livrea (numero di gara)
+const inkCache = new Map();
+function ink(color) {
+  let v = inkCache.get(color);
+  if (v) return v;
+  const n = parseInt(color.slice(1), 16), lum = 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
+  v = lum > 150 ? '#14161b' : '#ffffff';
+  inkCache.set(color, v);
+  return v;
+}
+
 /** Disegna un'auto vista dall'alto, muso verso +x. */
 export function drawCar(ctx, spec, color, x, y, a, o = {}) {
   const L = spec.len, W = spec.wid, hl = L / 2, hw = W / 2, t = spec.type;
@@ -294,6 +317,11 @@ export function drawCar(ctx, spec, color, x, y, a, o = {}) {
   }
   const sp = carSprite(spec, color, accent);
   ctx.drawImage(sp, -hl - PAD, -hw - PAD, L + PAD * 2, W + PAD * 2);
+  if (o.num && t === 'formula') {
+    ctx.save(); ctx.translate(hl * 0.58, 0); ctx.rotate(Math.PI / 2);
+    ctx.fillStyle = ink(color); ctx.font = 'bold 4.6px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(o.num, 0, 0.3); ctx.restore();
+  }
   if (o.brake) {
     ctx.globalAlpha = alpha * 0.9;
     ctx.fillStyle = '#ff2a2a';
@@ -334,7 +362,7 @@ export class Renderer {
     const b = track.bounds;
     this.mini = { minX: b.minX - 200, minY: b.minY - 200, w: b.maxX - b.minX + 400, h: b.maxY - b.minY + 400 };
   }
-  snap(car) { this.cam.x = car.x; this.cam.y = car.y; this.cam.z = this.baseZoom; }
+  snap(car) { this.cam.x = car.x; this.cam.y = car.y; this.cam.z = this.baseZoom * (this.track && this.track.real ? 0.82 : 1); }
   follow(car, dt) {
     // la camera guarda avanti nella direzione di marcia, senza superare ~1/3 dello schermo
     const look = 0.42, maxL = Math.min(this.w, this.h) / this.cam.z * 0.3;
@@ -342,7 +370,8 @@ export class Renderer {
     const k = Math.min(1, dt * 4.5);
     this.cam.x += (tx - this.cam.x) * k; this.cam.y += (ty - this.cam.y) * k;
     const sp = Math.hypot(car.vx, car.vy);
-    const tz = this.baseZoom * (1 - 0.2 * Math.min(1, sp / 650));
+    // circuiti reali: camera più alta per vedere arrivare le curve a 300 all'ora
+    const tz = this.baseZoom * (this.track && this.track.real ? 0.82 : 1) * (1 - 0.2 * Math.min(1, sp / 650));
     this.cam.z += (tz - this.cam.z) * Math.min(1, dt * 1.5);
   }
   addShake(v) { this.shake = Math.min(14, this.shake + v); }
@@ -377,7 +406,7 @@ export class Renderer {
     this.drawParticles(ctx, 0);
     const gc = race.ghostCar;
     if (gc && gc.visible && race.ghost) {
-      drawCar(ctx, getCar(race.ghost.car), '#bfe9ff', gc.x, gc.y, gc.a, { alpha: 0.42, noShadow: true, accent: '#5aa9e6' });
+      drawCar(ctx, specById(race.ghost.car), '#bfe9ff', gc.x, gc.y, gc.a, { alpha: 0.42, noShadow: true, accent: '#5aa9e6' });
     }
     // con un ponte: prima le auto a terra e sotto il ponte, poi l'impalcato, poi le auto che ci passano sopra
     const lev = tr.bridge ? tr.level : null;
@@ -405,7 +434,7 @@ export class Renderer {
       ctx.beginPath(); ctx.arc(car.x, car.y, car.spec.len * 0.8, 0, 7); ctx.stroke();
     }
     drawCar(ctx, car.spec, car.color, car.x, car.y, car.a, {
-      steer: car.inp.steer, brake: car.inp.brake > 0.1 && vf > 5, accent: car.accent,
+      steer: car.inp.steer, brake: car.inp.brake > 0.1 && vf > 5, accent: car.accent, num: car.num,
     });
   }
 

@@ -2,7 +2,8 @@ import { DT, createCar, placeCar, stepCar, collideCars, forwardSpeed } from './p
 import { aiControl, makeAI } from './ai.js';
 import { clamp } from './util.js';
 
-export const POINTS = [10, 7, 5, 3, 2, 1];
+export const POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
+export const LIGHTS = 5; // semaforo di partenza: cinque luci rosse, una al secondo, poi si spengono
 const GHOST_EVERY = 4; // un campione ogni 4 tick = 30 Hz
 const NEUTRAL = { steer: 0, throttle: 0, brake: 0, handbrake: false };
 
@@ -16,8 +17,11 @@ export function createRace({ track, laps, mode, entrants, ghost = null, difficul
     const car = createCar(e.spec, e.color, { name: e.name, isPlayer: e.isPlayer, ai: e.ai || makeAI(difficulty), id: i });
     car.accent = e.accent;
     car.entry = e;
-    // compensazione: l'IA con auto lente non resta staccata
-    car.ai.comp = Math.pow(600 / e.spec.maxSpeed, 0.55);
+    car.num = e.num || 0; car.team = e.team || null; car.code = e.code || '';
+    // compensazione: l'IA con auto lente non resta staccata (le monoposto sono già alla pari)
+    car.ai.comp = e.spec.aLat ? 1 : Math.pow(600 / e.spec.maxSpeed, 0.55);
+    // le doti in curva della monoposto valgono anche per l'IA: carico (aLat), aderenza e freni
+    if (e.spec.aLat) car.ai.corner *= Math.sqrt(e.spec.aLat / 420) * (1 + (e.spec.grip - 14) * 0.02) * (1 + (e.spec.brake - 720) / 720 * 0.08);
     const row = Math.floor(i / 2), col = i % 2;
     const seg = (N - 4 - row * 6 - col * 2) % N;
     const lat = (col ? 1 : -1) * track.halfW * 0.42 * (entrants.length === 1 ? 0 : 1);
@@ -30,7 +34,7 @@ export function createRace({ track, laps, mode, entrants, ghost = null, difficul
   return {
     track, laps, mode, cars, player, difficulty,
     phase: mode === 'attract' ? 'race' : 'countdown',
-    countdown: mode === 'attract' ? 0 : 3.2,
+    countdown: mode === 'attract' ? 0 : 0.9, lights: 0, hold: 0.4 + Math.random() * 1.4,
     time: 0, tick: 0, finishCount: 0, endTimer: 0,
     events: [],
     ghost, // { car, color, time, frames: [x,y,a,...] }
@@ -76,14 +80,19 @@ export function stepRace(race, playerInput) {
   const dt = DT, tr = race.track;
   race.tick++;
   if (race.phase === 'countdown') {
-    const before = Math.ceil(race.countdown - 0.2);
     race.countdown -= dt;
-    const after = Math.ceil(race.countdown - 0.2);
-    if (after !== before && after > 0) race.events.push({ type: 'beep', n: after });
-    if (race.countdown <= 0.2) {
-      race.phase = 'race';
-      race.lapStartTick = race.tick;
-      race.events.push({ type: 'go' });
+    if (race.countdown <= 0) {
+      if (race.lights < LIGHTS) {
+        race.lights++;
+        race.countdown = race.lights < LIGHTS ? 1 : race.hold;
+        race.events.push({ type: 'light', n: race.lights });
+      } else {
+        // luci spente: via!
+        race.lights = 0;
+        race.phase = 'race';
+        race.lapStartTick = race.tick;
+        race.events.push({ type: 'go' });
+      }
     }
   }
   const racing = race.phase !== 'countdown';

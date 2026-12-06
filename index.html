@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="Turbo Rush">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="format-detection" content="telephone=no">
-<meta name="description" content="Turbo Rush: corse arcade con visuale dall'alto. Gara singola, Gran Premio e Sfida Fantasma. Installabile come app, si gioca anche offline.">
+<meta name="description" content="Turbo Rush Gran Premio: monoposto con visuale dall'alto su sei circuiti leggendari ricostruiti dal tracciato reale. Gara singola, campionato e sfida fantasma. Installabile come app, si gioca anche offline.">
 <title>Turbo Rush</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -74,12 +74,12 @@
   <!-- MENU PRINCIPALE -->
   <section class="screen" id="scr-main">
     <button class="btn small chip" id="btn-install" data-act="install" hidden><span>⬇ Installa app</span></button>
-    <div class="logo"><span class="l1">TURBO</span><span class="l2">RUSH</span><span class="tag">corse arcade dall'alto</span></div>
+    <div class="logo"><span class="l1">TURBO</span><span class="l2">RUSH</span><span class="tag">Gran Premio · 6 circuiti leggendari</span></div>
     <nav class="menu-col">
       <button class="btn primary big" data-act="quick">▶ Gioca subito</button>
-      <button class="btn" data-act="single"><b>Gara singola</b><small>Scegli auto e circuito</small></button>
-      <button class="btn" data-act="gp"><b>Gran Premio</b><small>Più circuiti, classifica a punti</small></button>
-      <button class="btn" data-act="ghost"><b>Sfida fantasma</b><small>Batti il tuo giro migliore</small></button>
+      <button class="btn" data-act="single"><b>Gara singola</b><small>Scegli scuderia e circuito</small></button>
+      <button class="btn" data-act="gp"><b>Campionato</b><small>Più Gran Premi, classifica piloti e costruttori</small></button>
+      <button class="btn" data-act="ghost"><b>Sfida fantasma</b><small>Giro secco contro il tuo giro migliore</small></button>
       <div class="row">
         <button class="btn small" data-act="options">⚙ Opzioni</button>
         <button class="btn small" data-act="help">? Comandi</button>
@@ -90,7 +90,7 @@
 
   <!-- SCELTA AUTO -->
   <section class="screen" id="scr-car">
-    <header class="bar"><button class="btn small back" data-act="back">◀ Indietro</button><h2>Scegli l'auto</h2><span class="sub" id="car-sub"></span></header>
+    <header class="bar"><button class="btn small back" data-act="back">◀ Indietro</button><h2>Scegli la scuderia</h2><span class="sub" id="car-sub"></span></header>
     <div class="grid cars" id="car-grid"></div>
   </section>
 
@@ -103,7 +103,7 @@
 
   <!-- SCELTA COPPA -->
   <section class="screen" id="scr-cup">
-    <header class="bar"><button class="btn small back" data-act="back">◀ Indietro</button><h2>Gran Premio</h2></header>
+    <header class="bar"><button class="btn small back" data-act="back">◀ Indietro</button><h2>Campionato</h2><span class="sub">Punti: 25 · 18 · 15 · 12 · 10 · 8 · 6 · 4 · 2 · 1</span></header>
     <div class="opts" id="cup-opts"></div>
     <div class="grid cups" id="cup-grid"></div>
   </section>
@@ -168,9 +168,10 @@
           <p><b>Metà schermo:</b> tieni premuta la metà sinistra o destra per sterzare. In basso: DRIFT a sinistra, FRENO a destra.</p>
           <p><b>Trascina</b> (Opzioni → Sterzo touch): appoggia un dito per accelerare e trascinalo a destra o sinistra per sterzare; trascinalo in giù per frenare; un secondo dito fa derapare.</p>
           <p>L'acceleratore è automatico (puoi disattivarlo dalle opzioni).</p></div>
-        <div><h3>💡 Suggerimenti</h3>
-          <p>Le pedane <span style="color:#29e7ff">turbo</span> danno una spinta. Evita olio, fango e rocce.</p>
-          <p>Fuori pista rallenti: i fuoristrada (4x4, Buggy) ne soffrono meno.</p></div>
+        <div><h3>🏁 In gara</h3>
+          <p><b>Partenza:</b> le cinque luci rosse si accendono una al secondo; quando si spengono tutte, via!</p>
+          <p>Le monoposto hanno tanta aderenza ma non infinita: frena in rettilineo prima di tornanti e chicane, poi riapri il gas in uscita.</p>
+          <p>Sotto il tempo compare il nome della curva in arrivo. Erba e ghiaia ti rallentano molto, e a Monaco i muri sono a un passo.</p></div>
       </div>
       <div class="row actions"><button class="btn primary" data-act="back">Ho capito</button></div>
       <p class="legal">Turbo Rush © 2026 notael-lab · Tutti i diritti riservati</p>
@@ -187,6 +188,7 @@
   <div class="hud-tc">
     <div class="time" id="hud-time">0:00.000</div>
     <div class="best" id="hud-best"></div>
+    <div class="corner" id="hud-corner"></div>
   </div>
   <div class="hud-tr">
     <button class="hbtn" id="btn-reset" title="Riposiziona (R)">↺</button>
@@ -196,6 +198,7 @@
   <div class="speed"><span id="hud-speed">0</span><small>km/h</small></div>
   <div class="msg" id="hud-msg"></div>
   <div class="count" id="hud-count"></div>
+  <div class="lights" id="hud-lights" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
   <div class="standings" id="hud-standings"></div>
 </div>
 

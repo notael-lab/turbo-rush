@@ -1350,21 +1350,22 @@ export class Scenery {
     // faccia posteriore della trave (verso chi arriva)
     const bx0 = g.x - tx * 9 - g.nx * (span + 8), by0 = g.y - ty * 9 - g.ny * (span + 8), bx1 = g.x - tx * 9 + g.nx * (span + 8), by1 = g.y - ty * 9 + g.ny * (span + 8);
     if ((CX - g.x) * -tx + (CY - g.y) * -ty > 0) { ctx.fillStyle = '#23262c'; ctx.beginPath(); this.quad(ctx, bx0, by0, bx1, by1, hB - 18, hB); ctx.fill(); }
-    let lit = 0, green = false;
-    if (race && race.mode !== 'attract') {
-      if (race.phase === 'countdown') lit = Math.max(1, Math.min(3, 4 - Math.ceil(race.countdown - 0.2)));
-      else if (race.time < 2.5) green = true;
-    }
+    // semaforo di partenza: cinque coppie di luci rosse che si accendono una al secondo e poi si spengono insieme
+    const lit = race && race.mode !== 'attract' && race.phase === 'countdown' ? race.lights : 0;
     this.atH(ctx, { x: g.x, y: g.y, rot: g.h }, hB, () => {
       ctx.fillStyle = '#30343b'; ctx.fillRect(-9, -span - 8, 18, 2 * span + 16);
-      ctx.fillStyle = '#ff2d55'; ctx.fillRect(-9, -span * 0.55, 18, span * 1.1);
-      ctx.save(); ctx.rotate(Math.PI / 2); ctx.fillStyle = '#fff'; ctx.font = '13px "Russo One", Impact, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('TURBO RUSH', 0, 1); ctx.restore();
-      for (let k = 0; k < 6; k++) {
-        const y = (k < 3 ? -1 : 1) * (span * 0.62 + (k % 3) * 13);
-        const on = green || (lit > 0 && (k % 3) < lit);
-        ctx.fillStyle = green ? '#3dff7a' : on ? '#ff2a2a' : '#4a1616';
-        ctx.beginPath(); ctx.arc(-3, y, 5, 0, TAU); ctx.fill();
-        if (on) { ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.arc(-3, y, 11, 0, TAU); ctx.fill(); ctx.globalAlpha = 1; }
+      const side = (span + 50) / 2;
+      ctx.fillStyle = '#e10600';
+      for (const sd of [-1, 1]) ctx.fillRect(-9, sd * side - (span - 54) / 2, 18, span - 54);
+      ctx.save(); ctx.rotate(Math.PI / 2); ctx.fillStyle = '#fff'; ctx.font = '12px "Russo One", Impact, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      for (const sd of [-1, 1]) ctx.fillText('TURBO RUSH', sd * side, 1, span - 60);
+      ctx.restore();
+      ctx.fillStyle = '#121418'; ctx.fillRect(-12, -48, 24, 96);
+      for (let k = 0; k < 5; k++) {
+        const y = -38 + k * 19, on = k < lit;
+        ctx.fillStyle = on ? '#ff2a2a' : '#3b1414';
+        for (const x of [-5, 5]) { ctx.beginPath(); ctx.arc(x, y, 4.2, 0, TAU); ctx.fill(); }
+        if (on) { ctx.globalAlpha = 0.3; ctx.beginPath(); ctx.arc(0, y, 12, 0, TAU); ctx.fill(); ctx.globalAlpha = 1; }
       }
     });
   }
