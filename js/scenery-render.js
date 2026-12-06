@@ -339,7 +339,8 @@ export class Scenery {
     this.tunnel = null;
     if (track.def.tunnel) {
       const a = track.atM(track.def.tunnel[0]), b = track.atM(track.def.tunnel[1]), len = (b - a + N) % N;
-      const t = { a, len, roof: new Path2D(), lights: new Path2D(), alpha: 1 };
+      const t = { a, len, roof: new Path2D(), lights: new Path2D(), mid: new Path2D(), alpha: 1 };
+      line(t.mid, a, len, () => 0);
       ribbon(t.roof, a, len, (i) => -(WL[i] + 26), (i) => WR[i] + 26);
       line(t.lights, a, len, (i) => WR[i] - 4); line(t.lights, a, len, (i) => -(WL[i] - 4));
       t.bb = [Infinity, Infinity, -Infinity, -Infinity];
@@ -775,17 +776,21 @@ export class Scenery {
   drawTunnel(ctx, focus, dt) {
     const t = this.tunnel;
     if (!t) return;
-    const N = this.tr.N, inside = focus && ((focus.seg - t.a + N) % N) <= t.len;
-    t.alpha += ((inside ? 0.28 : 0.94) - t.alpha) * Math.min(1, dt * 5);
+    const N = this.tr.N, inside = focus && ((focus.seg - t.a + N) % N) <= t.len, target = inside ? 0.3 : 0.95;
+    t.alpha = dt > 0 ? t.alpha + (target - t.alpha) * Math.min(1, dt * 5) : target;
     const b = t.bb, v = this.R.view;
     if (b[2] < v.x0 || b[0] > v.x1 || b[3] < v.y0 || b[1] > v.y1) return;
     ctx.save();
-    ctx.globalAlpha = t.alpha * 0.45; ctx.translate(SX * 26, SY * 26); ctx.fillStyle = '#000'; ctx.fill(t.roof); ctx.restore();
-    ctx.globalAlpha = t.alpha; ctx.fillStyle = '#8d8a80'; ctx.fill(t.roof);
-    ctx.strokeStyle = '#5b5850'; ctx.lineWidth = 6; ctx.stroke(t.roof);
-    ctx.fillStyle = '#4f7d3a'; ctx.globalAlpha = t.alpha * 0.9;
-    ctx.save(); ctx.clip(t.roof); ctx.lineWidth = 26; ctx.strokeStyle = '#4f7d3a'; ctx.setLineDash([60, 46]); ctx.stroke(t.lights); ctx.restore();
-    ctx.globalAlpha = 1 - t.alpha * 0.6; ctx.strokeStyle = '#ffd27a'; ctx.lineWidth = 3; ctx.setLineDash([6, 30]); ctx.stroke(t.lights); ctx.setLineDash([]);
+    ctx.globalAlpha = t.alpha * 0.4; ctx.translate(SX * 26, SY * 26); ctx.fillStyle = '#000'; ctx.fill(t.roof); ctx.restore();
+    ctx.globalAlpha = t.alpha; ctx.fillStyle = '#b3ab9c'; ctx.fill(t.roof);
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#8c8475'; ctx.lineWidth = 8; ctx.stroke(t.roof);
+    ctx.save(); ctx.clip(t.roof);
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 40; ctx.stroke(t.mid);
+    ctx.strokeStyle = '#7d7568'; ctx.lineWidth = 12; ctx.setLineDash([16, 60]); ctx.stroke(t.mid); ctx.setLineDash([]);
+    ctx.restore();
+    // luci della galleria: si vedono attraverso la copertura quando ci si passa dentro
+    ctx.globalAlpha = 1 - t.alpha * 0.8; ctx.strokeStyle = '#ffd27a'; ctx.lineWidth = 3; ctx.setLineDash([6, 30]); ctx.stroke(t.lights); ctx.setLineDash([]);
     ctx.globalAlpha = 1;
   }
 

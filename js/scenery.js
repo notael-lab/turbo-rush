@@ -129,6 +129,9 @@ export function buildScenery(track, theme, seed, runs) {
     }
     return m;
   };
+  // tratti coperti (galleria): niente cartelloni o decorazioni alte sopra la copertura
+  const tun = track.def.tunnel ? [track.atM(track.def.tunnel[0]), track.atM(track.def.tunnel[1])] : null;
+  const covered = (i) => !!tun && ((i - tun[0] + N) % N) <= ((tun[1] - tun[0] + N) % N) + 6;
   const sideOf = (i, side, off) => { const p = s[(i + N) % N]; return { x: p.x + p.nx * side * off, y: p.y + p.ny * side * off, h: p.h, p }; };
 
   /* ---------- cordoli solo in curva, ghiaia all'esterno delle curve strette ---------- */
@@ -167,7 +170,7 @@ export function buildScenery(track, theme, seed, runs) {
       let placed = 0;
       for (let q = 5; q < run.len - 5; q += 9) {
         const i = (run.a + q) % N;
-        if (open[i]) continue;
+        if (open[i] || covered(i)) continue;
         const c = sideOf(i, side, wd + 13);
         if (exact(c.x, c.y) < wd + 9 || !freeC(c.x, c.y, 50)) continue;
         scene.boards.push({ x: c.x, y: c.y, rot: c.h, side, w: 112, v: (ri * 7 + placed * 3 + (side > 0 ? 1 : 0)) % 8 });

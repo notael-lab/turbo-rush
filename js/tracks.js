@@ -170,7 +170,7 @@ export function getTrack(id) {
    sarebbe più vicino a un altro tratto di pista (asse mediano), così due tratti vicini o l'interno di un
    tornante non si sovrappongono mai. level: 1 = tratto che passa sotto il ponte, 2 = tratto sul ponte
    (i due livelli si ignorano). */
-function wallLimits(s, N, sp, halfW, wmax, level) {
+function wallLimits(s, N, sp, halfW, wmax, level, cap = null) {
   const CS = 64, grid = new Map(), key = (gx, gy) => gx * 65536 + gy;
   for (let i = 0; i < N; i++) {
     const k = key(Math.floor(s[i].x / CS), Math.floor(s[i].y / CS));
@@ -199,7 +199,7 @@ function wallLimits(s, N, sp, halfW, wmax, level) {
         }
         if (bad) { lim = d - 6; break; }
       }
-      out[side][i] = lim;
+      out[side][i] = cap ? Math.min(lim, cap(i)) : lim;
     }
   }
   // variazioni graduali (niente "gradini" contro cui sbattere) e mai dentro la carreggiata
@@ -276,9 +276,8 @@ export function buildTrack(def) {
       for (let o = -K; o <= K; o++) { level[(up + o + N) % N] = 2; level[(low + o + N) % N] = 1; }
       bridge = { up, low, K };
     }
-    [wallR, wallL] = wallLimits(s, N, spacing, halfW, wallDist, level);
-    // sul ponte: parapetti a filo della carreggiata
-    for (let i = 0; i < N; i++) if (level[i] === 2) { wallR[i] = Math.min(wallR[i], halfW + 14); wallL[i] = Math.min(wallL[i], halfW + 14); }
+    // sul ponte: parapetti a filo della carreggiata (raccordati gradualmente ai muri a terra)
+    [wallR, wallL] = wallLimits(s, N, spacing, halfW, wallDist, level, (i) => (level[i] === 2 ? halfW + 14 : Infinity));
   } else {
     const skip = Math.ceil((wallDist * Math.PI * 1.15) / spacing);
     for (let i = 0; i < N; i++) {
