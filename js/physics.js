@@ -68,6 +68,8 @@ export function stepCar(car, track, inp, dt, events) {
   const sp = Math.abs(vf);
   const auth = Math.min(1, sp / 110) * (1 - 0.3 * Math.min(1, sp / s.maxSpeed));
   let turn = inp.steer * s.turn * auth * (hb ? 1.5 : 1) * (vf >= 0 ? 1 : -1);
+  // monoposto: l'aderenza limita l'accelerazione laterale (raggio minimo che cresce col quadrato della velocità)
+  if (s.aLat && sp > 60) { const cap = (s.aLat * gripMul * (hb ? 1.4 : 1)) / sp; turn = Math.max(-cap, Math.min(cap, turn)); }
   if (car.spin > 0) { car.spin -= dt; turn += car.spinDir * 5.5 * Math.min(1, car.spin * 2); }
   car.av = turn;
   car.a += turn * dt;
@@ -94,7 +96,9 @@ export function stepCar(car, track, inp, dt, events) {
   car.pos = np; car.seg = L.seg; car.lat = L.lat;
 
   // muri
-  const lim = (track.open[L.seg] ? track.wallDist * 1.7 : track.wallDist) - car.radius;
+  // distanza del muro dal lato in cui si trova l'auto, interpolata tra i due segmenti vicini
+  const W = L.lat > 0 ? track.wallR : track.wallL, w0 = W[L.seg], w1 = W[(L.seg + 1) % N];
+  const lim = w0 + (w1 - w0) * L.frac - car.radius;
   if (Math.abs(L.lat) > lim) {
     const sg = Math.sign(L.lat), nx = L.nx * sg, ny = L.ny * sg;
     const pen = Math.abs(L.lat) - lim;
@@ -142,11 +146,13 @@ export function stepCar(car, track, inp, dt, events) {
   }
 }
 
-export function collideCars(cars, events) {
+export function collideCars(cars, events, level = null) {
   for (let i = 0; i < cars.length; i++) {
     const a = cars[i];
     for (let j = i + 1; j < cars.length; j++) {
       const b = cars[j];
+      // sul ponte e sotto il ponte non ci si tocca
+      if (level && level[a.seg] && level[b.seg] && level[a.seg] !== level[b.seg]) continue;
       const dx = b.x - a.x, dy = b.y - a.y, min = a.radius + b.radius;
       if (Math.abs(dx) > min || Math.abs(dy) > min) continue;
       const d = Math.hypot(dx, dy);

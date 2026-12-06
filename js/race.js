@@ -104,7 +104,7 @@ export function stepRace(race, playerInput) {
     else inp = aiControl(car, race);
     stepCar(car, tr, inp, dt, race.events);
   }
-  collideCars(race.cars, race.events);
+  collideCars(race.cars, race.events, tr.bridge ? tr.level : null);
 
   if (racing) {
     for (const car of race.cars) {

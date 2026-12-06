@@ -233,7 +233,7 @@ function openTrackSelect() {
     const rec = bestLap(def.id), g = ghostFor(def.id);
     const info = document.createElement('div');
     info.innerHTML = `<h3>${esc(def.name)}</h3>
-      <div class="tags"><span class="tagp">${th.label}</span><span class="tagp">${th.surface}</span><span class="tagp">${((tr.length * 0.33) / 3600).toFixed(2).replace('.', ',')} km</span>
+      <div class="tags"><span class="tagp">${th.label}</span><span class="tagp">${th.surface}</span><span class="tagp">${tr.km.toFixed(3).replace('.', ',')} km</span>
       ${rec ? `<span class="tagp rec">Record ${fmtTime(rec.time)}</span>` : ''}${ghost && g ? '<span class="tagp ghost">👻 fantasma</span>' : ''}</div>`;
     card.append(info);
     card.addEventListener('click', () => startFromTrack(def.id));
@@ -407,7 +407,7 @@ function updateHUD(race, dt) {
   if (ghostMode) best = race.ghost ? `Fantasma ${fmtTime(race.ghost.time)}` : 'Nessun fantasma: crealo!';
   else best = p.bestLap ? `Giro migliore ${fmtTime(p.bestLap)}` : app.prevRecord ? `Record ${fmtTime(app.prevRecord)}` : '';
   setText('hud-best', best);
-  setText('hud-speed', String(Math.round(Math.hypot(p.vx, p.vy) * 0.33)));
+  setText('hud-speed', String(Math.round(Math.hypot(p.vx, p.vy) * race.track.kmh)));
   if (!ghostMode && race.order) {
     const key = race.order.map((c) => c.id).join(',');
     if (app.hudCache.st !== key) {
@@ -705,4 +705,4 @@ requestAnimationFrame(frame);
 const pwa = initPWA({ show, act, inRace: () => !!app.race });
 
 // esposto per i test automatici
-window.__turbo = { app, settings, input, renderer, startRace, quickRace, pwa, autopilot: false };
+window.__turbo = { app, settings, input, renderer, startRace, quickRace, makeField, pwa, autopilot: false };

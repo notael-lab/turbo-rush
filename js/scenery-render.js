@@ -189,19 +189,6 @@ function adSprite([txt, bg, fg], font) {
 }
 
 /* ---------- percorsi lungo la pista ---------- */
-function loopPaths(track, d) {
-  const s = track.s, N = track.N, out = [];
-  let cur = null, start = 0;
-  for (let i = 0; i < N; i++) if (track.open[i]) { start = i; break; }
-  for (let c = 0; c <= N; c++) {
-    const i = (start + c) % N;
-    if (track.open[i]) { if (cur) { out.push(cur); cur = null; } continue; }
-    const p = s[i], x = p.x + p.nx * d, y = p.y + p.ny * d;
-    if (!cur) { cur = new Path2D(); cur.moveTo(x, y); } else cur.lineTo(x, y);
-  }
-  if (cur) { if (!track.open.some((v) => v)) cur.closePath(); out.push(cur); }
-  return out;
-}
 function rangePath(track, a, len, d, p = new Path2D()) {
   const s = track.s, N = track.N;
   for (let c = 0; c < len; c++) {
@@ -233,23 +220,84 @@ export class Scenery {
     this.wallSide = shade(theme.wall[0], -0.4);
     this.shadowCol = id === 'snow' ? 'rgba(60,90,130,0.24)' : this.night ? 'rgba(0,0,0,0.3)' : 'rgba(0,0,0,0.22)';
 
-    /* pista: linee di bordo, cordoli, ghiaia, traiettoria gommata, segni di frenata, rattoppi */
-    const hw = track.halfW;
-    this.edgeLines = theme.kerb ? [...loopPaths(track, hw - 7), ...loopPaths(track, -(hw - 7))] : [];
-    this.kerbP = new Path2D();
-    for (const k of sc.kerbs) { rangePath(track, k.a, k.len, hw + 4, this.kerbP); rangePath(track, k.a, k.len, -(hw + 4), this.kerbP); }
-    this.gravelP = new Path2D();
-    const gravelOn = { forest: 1, stadium: 1, beach: 1, snow: 1 }[id];
-    if (gravelOn) for (const g of sc.gravel) rangePath(track, g.a, g.len, g.side * (hw + track.shoulder * 0.53), this.gravelP);
-    {
-      const ks = new Float32Array(N);
-      for (let i = 0; i < N; i++) { let t = 0; for (let o = -14; o <= 14; o++) t += s[(i + o + N) % N].k; ks[i] = t / 29; }
-      const rub = new Path2D();
-      for (let i = 0; i <= N; i++) {
-        const p = s[i % N], lat = Math.max(-hw * 0.55, Math.min(hw * 0.55, ks[i % N] * 15000));
-        i ? rub.lineTo(p.x + p.nx * lat, p.y + p.ny * lat) : rub.moveTo(p.x + p.nx * lat, p.y + p.ny * lat);
+    /* pista, divisa in blocchi di segmenti: a ogni fotogramma si disegnano solo quelli inquadrati.
+       Ogni blocco ha le sue vie di fuga, ghiaia, bordi, cordoli, traiettoria gommata e muri. */
+    const hw = track.halfW, gp = !!theme.gp, WR = track.wallR, WL = track.wallL, open = track.open;
+    const ks = new Float32Array(N);
+    for (let i = 0; i < N; i++) { let t = 0; for (let o = -14; o <= 14; o++) t += s[(i + o + N) % N].k; ks[i] = t / 29; }
+    const gravelOn = gp || { forest: 1, stadium: 1, beach: 1, snow: 1 }[id];
+    const at = (i, lat) => { const p = s[i % N]; return [p.x + p.nx * lat, p.y + p.ny * lat]; };
+    // nastro tra le distanze laterali f0(i) e f1(i) (con segno), per i segmenti [a, a+len]
+    const ribbon = (P, a, len, f0, f1) => {
+      for (let c = 0; c <= len; c++) { const [x, y] = at(a + c, f0((a + c) % N)); c ? P.lineTo(x, y) : P.moveTo(x, y); }
+      for (let c = len; c >= 0; c--) { const [x, y] = at(a + c, f1((a + c) % N)); P.lineTo(x, y); }
+      P.closePath();
+    };
+    const line = (P, a, len, f, skipOpen) => {
+      let pen = false;
+      for (let c = 0; c <= len; c++) {
+        const i = (a + c) % N;
+        if (skipOpen && open[i]) { pen = false; continue; }
+        const [x, y] = at(i, f(i)); pen ? P.lineTo(x, y) : P.moveTo(x, y); pen = true;
       }
-      this.rubber = rub;
+    };
+    const asph = theme.asphaltRunoff ? 30 : 0;
+    const CH = 48;
+    this.chunks = [];
+    let wallLen = [0, 0];
+    for (let a = 0; a < N; a += CH) {
+      const len = Math.min(CH, N - a);
+      const ch = { a, len, bb: [Infinity, Infinity, -Infinity, -Infinity] };
+      for (let c = 0; c <= len; c++) {
+        const i = (a + c) % N, p = s[i], m = Math.max(WR[i], WL[i]) + 60;
+        ch.bb[0] = Math.min(ch.bb[0], p.x - m); ch.bb[1] = Math.min(ch.bb[1], p.y - m); ch.bb[2] = Math.max(ch.bb[2], p.x + m); ch.bb[3] = Math.max(ch.bb[3], p.y + m);
+      }
+      ch.road = new Path2D(); line(ch.road, a, len, () => 0);
+      if (gp) {
+        ch.runoff = new Path2D();
+        ribbon(ch.runoff, a, len, () => 0, (i) => WR[i]); ribbon(ch.runoff, a, len, () => 0, (i) => -WL[i]);
+        if (asph) {
+          ch.asph = new Path2D();
+          ribbon(ch.asph, a, len, () => 0, (i) => Math.min(WR[i], hw + asph)); ribbon(ch.asph, a, len, () => 0, (i) => -Math.min(WL[i], hw + asph));
+        }
+      }
+      ch.edges = new Path2D();
+      if (theme.kerb) { line(ch.edges, a, len, () => hw - 7, true); line(ch.edges, a, len, () => -(hw - 7), true); }
+      ch.rubber = new Path2D();
+      line(ch.rubber, a, len, (i) => Math.max(-hw * 0.55, Math.min(hw * 0.55, ks[i] * 15000)));
+      ch.walls = []; ch.wallOff = [];
+      for (const [k, W, sg] of [[0, WR, 1], [1, WL, -1]]) {
+        const P = new Path2D(); line(P, a, len, (i) => sg * W[i], true); ch.walls.push(P); ch.wallOff.push(wallLen[k]);
+        for (let c = 0; c < len; c++) { const [x0, y0] = at(a + c, sg * W[(a + c) % N]), [x1, y1] = at(a + c + 1, sg * W[(a + c + 1) % N]); wallLen[k] += Math.hypot(x1 - x0, y1 - y0); }
+      }
+      ch.kerb0 = new Path2D(); ch.kerb1 = new Path2D(); ch.gravel = new Path2D();
+      this.chunks.push(ch);
+    }
+    // cordoli a blocchi alterni (si raccordano tra un blocco e l'altro senza salti di colore) e ghiaia
+    const quad = (P, i, l0, l1) => { const [ax, ay] = at(i, l0), [bx, by] = at(i + 1, l0), [cx2, cy2] = at(i + 1, l1), [dx, dy] = at(i, l1); P.moveTo(ax, ay); P.lineTo(bx, by); P.lineTo(cx2, cy2); P.lineTo(dx, dy); P.closePath(); };
+    const chunkOf = (i) => this.chunks[Math.min(this.chunks.length - 1, Math.floor((i % N) / CH))];
+    for (const k of sc.kerbs) {
+      for (let c = 0; c < k.len; c++) {
+        const i = (k.a + c) % N, ch = chunkOf(i);
+        for (const sg of [1, -1]) quad(i % 2 ? ch.kerb1 : ch.kerb0, i, sg * (hw - 2), sg * (hw + 11));
+      }
+    }
+    if (gravelOn) {
+      for (const g of sc.gravel) {
+        const W = g.side > 0 ? WR : WL, inner = hw + (gp ? asph + 8 : 12);
+        for (let c = 0; c < g.len; c++) {
+          const i = (g.a + c) % N, j = (i + 1) % N;
+          const taper = Math.min(c, g.len - 1 - c, 3) / 3;
+          const o0 = W[i] - 10, o1 = W[j] - 10;
+          if (Math.min(o0, o1) - inner < 18) continue;
+          const lim0 = inner + (o0 - inner) * (0.35 + 0.65 * taper), lim1 = inner + (o1 - inner) * (0.35 + 0.65 * Math.min(c + 1, g.len - 2 - c, 3) / 3);
+          const P = chunkOf(i).gravel, sg = g.side;
+          const [ax, ay] = at(i, sg * inner), [bx, by] = at(i + 1, sg * inner), [cx2, cy2] = at(i + 1, sg * Math.max(inner, lim1)), [dx, dy] = at(i, sg * Math.max(inner, lim0));
+          P.moveTo(ax, ay); P.lineTo(bx, by); P.lineTo(cx2, cy2); P.lineTo(dx, dy); P.closePath();
+        }
+      }
+    }
+    {
       const r = rng(17), marks = new Path2D();
       for (const k of sc.kerbs) {
         if (k.peak < 1 / 520) continue;
@@ -274,6 +322,29 @@ export class Scenery {
         }
       }
       this.patches = patches;
+    }
+    /* ponte (Suzuka): impalcato disegnato sopra la strada di sotto e sopra le auto che ci passano */
+    this.deck = null;
+    if (track.bridge) {
+      const { up, K } = track.bridge, a = (up - K + N) % N, len = 2 * K;
+      const d = { road: new Path2D(), edges: new Path2D(), rails: new Path2D(), slab: new Path2D(), shadow: new Path2D(), x: s[up].x, y: s[up].y, rad: len * track.spacing };
+      line(d.road, a, len, () => 0);
+      line(d.edges, a, len, () => hw - 7); line(d.edges, a, len, () => -(hw - 7));
+      line(d.rails, a, len, () => hw + 14); line(d.rails, a, len, () => -(hw + 14));
+      ribbon(d.slab, a, len, () => -(hw + 18), () => hw + 18);
+      ribbon(d.shadow, a + 2, len - 4, () => -(hw + 18), () => hw + 18);
+      this.deck = d;
+    }
+    /* galleria (Monaco): copertura sopra la pista, trasparente quando ci si passa dentro */
+    this.tunnel = null;
+    if (track.def.tunnel) {
+      const a = track.atM(track.def.tunnel[0]), b = track.atM(track.def.tunnel[1]), len = (b - a + N) % N;
+      const t = { a, len, roof: new Path2D(), lights: new Path2D(), alpha: 1 };
+      ribbon(t.roof, a, len, (i) => -(WL[i] + 26), (i) => WR[i] + 26);
+      line(t.lights, a, len, (i) => WR[i] - 4); line(t.lights, a, len, (i) => -(WL[i] - 4));
+      t.bb = [Infinity, Infinity, -Infinity, -Infinity];
+      for (let c = 0; c <= len; c++) { const p = s[(a + c) % N]; t.bb[0] = Math.min(t.bb[0], p.x - 200); t.bb[1] = Math.min(t.bb[1], p.y - 200); t.bb[2] = Math.max(t.bb[2], p.x + 200); t.bb[3] = Math.max(t.bb[3], p.y + 200); }
+      this.tunnel = t;
     }
 
     /* aree e "fiumi" */
@@ -624,38 +695,54 @@ export class Scenery {
   }
 
   /* ---------- pista ---------- */
-  drawTrack(ctx, road, walls) {
-    const tr = this.tr, th = this.th, W = tr.width, C = this.R.cam;
+  drawTrack(ctx) {
+    const tr = this.tr, th = this.th, W = tr.width, C = this.R.cam, v = this.R.view;
+    const vis = this.visChunks || (this.visChunks = []);
+    vis.length = 0;
+    for (const ch of this.chunks) { const b = ch.bb; if (b[2] > v.x0 && b[0] < v.x1 && b[3] > v.y0 && b[1] < v.y1) vis.push(ch); }
+    const each = (fn) => { for (const ch of vis) fn(ch); };
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    ctx.strokeStyle = th.runoff; ctx.lineWidth = tr.wallDist * 2; ctx.stroke(road);
-    ctx.strokeStyle = this.gravelPat; ctx.lineWidth = tr.shoulder * 0.8; ctx.stroke(this.gravelP);
-    if (th.kerb) { ctx.lineWidth = W + 5; ctx.strokeStyle = shade(th.road, -0.3); ctx.stroke(road); }
-    else { ctx.lineWidth = W + 14; ctx.strokeStyle = th.edge; ctx.stroke(road); }
-    ctx.lineWidth = W; ctx.strokeStyle = this.roadPat; ctx.stroke(road);
-    ctx.lineWidth = 42; ctx.strokeStyle = th.kerb ? 'rgba(0,0,0,0.10)' : 'rgba(0,0,0,0.07)'; ctx.stroke(this.rubber);
+    if (th.gp) {
+      ctx.fillStyle = th.runoff; each((ch) => ctx.fill(ch.runoff));
+      if (th.asphaltRunoff) { ctx.fillStyle = th.asphaltRunoff; each((ch) => ctx.fill(ch.asph)); }
+      ctx.fillStyle = this.gravelPat; each((ch) => ctx.fill(ch.gravel));
+    } else {
+      ctx.strokeStyle = th.runoff; ctx.lineWidth = tr.wallDist * 2; each((ch) => ctx.stroke(ch.road));
+      ctx.fillStyle = this.gravelPat; each((ch) => ctx.fill(ch.gravel));
+    }
+    if (th.kerb) { ctx.lineWidth = W + 5; ctx.strokeStyle = shade(th.road, -0.3); }
+    else { ctx.lineWidth = W + 14; ctx.strokeStyle = th.edge; }
+    each((ch) => ctx.stroke(ch.road));
+    ctx.lineWidth = W; ctx.strokeStyle = this.roadPat; each((ch) => ctx.stroke(ch.road));
+    ctx.lineWidth = 42; ctx.strokeStyle = th.kerb ? 'rgba(0,0,0,0.10)' : 'rgba(0,0,0,0.07)'; each((ch) => ctx.stroke(ch.rubber));
     ctx.fillStyle = th.kerb ? 'rgba(0,0,0,0.13)' : 'rgba(0,0,0,0.06)'; ctx.fill(this.patches);
     ctx.lineWidth = 4.5; ctx.strokeStyle = th.skid; ctx.globalAlpha = 0.5; ctx.stroke(this.marks); ctx.globalAlpha = 1;
     if (th.kerb) {
-      ctx.lineWidth = 3.5; ctx.strokeStyle = th.edge; ctx.globalAlpha = 0.9; for (const p of this.edgeLines) ctx.stroke(p); ctx.globalAlpha = 1;
-      ctx.lineCap = 'butt';
-      ctx.lineWidth = 13; ctx.strokeStyle = th.kerb[0]; ctx.stroke(this.kerbP);
-      ctx.setLineDash([15, 15]); ctx.strokeStyle = th.kerb[1]; ctx.stroke(this.kerbP); ctx.setLineDash([]);
-      ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.save(); ctx.translate(1.5, 2); ctx.stroke(this.kerbP); ctx.restore();
-      ctx.lineCap = 'round';
+      ctx.lineWidth = 3.5; ctx.strokeStyle = th.edge; ctx.globalAlpha = 0.9; each((ch) => ctx.stroke(ch.edges)); ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.save(); ctx.translate(1.5, 2); each((ch) => { ctx.fill(ch.kerb0); ctx.fill(ch.kerb1); }); ctx.restore();
+      ctx.fillStyle = th.kerb[0]; each((ch) => ctx.fill(ch.kerb0));
+      ctx.fillStyle = th.kerb[1]; each((ch) => ctx.fill(ch.kerb1));
     }
     if (th.line) {
       ctx.lineWidth = 3; ctx.setLineDash([34, 46]); ctx.strokeStyle = th.line; ctx.globalAlpha = 0.7;
-      ctx.stroke(road); ctx.setLineDash([]); ctx.globalAlpha = 1;
+      each((ch) => { ctx.lineDashOffset = (ch.a * tr.spacing) % 80; ctx.stroke(ch.road); });
+      ctx.setLineDash([]); ctx.lineDashOffset = 0; ctx.globalAlpha = 1;
     }
     // muretti con altezza: ombra, fianco e sommità proiettata
-    const hW = 20, sW = S(hW);
+    const hW = th.armco ? 14 : 20, sW = S(hW);
+    const walls = (fn) => each((ch) => { fn(ch.walls[0], ch.wallOff[0]); fn(ch.walls[1], ch.wallOff[1]); });
     ctx.lineCap = 'butt';
-    ctx.save(); ctx.translate(SX * hW, SY * hW); ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 12; for (const p of walls) ctx.stroke(p); ctx.restore();
-    ctx.lineWidth = 10; ctx.strokeStyle = this.wallSide; for (const p of walls) ctx.stroke(p);
+    ctx.save(); ctx.translate(SX * hW, SY * hW); ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 12; walls((p) => ctx.stroke(p)); ctx.restore();
+    ctx.lineWidth = th.armco ? 7 : 10; ctx.strokeStyle = this.wallSide; walls((p) => ctx.stroke(p));
     ctx.save(); ctx.translate(C.x * (1 - sW), C.y * (1 - sW)); ctx.scale(sW, sW);
-    ctx.lineWidth = 9; ctx.strokeStyle = th.wall[0]; for (const p of walls) ctx.stroke(p);
-    ctx.setLineDash([18, 18]); ctx.strokeStyle = th.wall[1]; ctx.lineWidth = 5; for (const p of walls) ctx.stroke(p);
-    ctx.setLineDash([]); ctx.restore();
+    ctx.lineWidth = th.armco ? 6 : 9; ctx.strokeStyle = th.wall[0]; walls((p) => ctx.stroke(p));
+    if (th.armco) {
+      ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(80,90,100,0.6)'; walls((p) => ctx.stroke(p));
+      ctx.setLineDash([3, 37]); ctx.strokeStyle = th.wall[1]; ctx.lineWidth = 6; walls((p, off) => { ctx.lineDashOffset = -off; ctx.stroke(p); });
+    } else {
+      ctx.setLineDash([18, 18]); ctx.strokeStyle = th.wall[1]; ctx.lineWidth = 5; walls((p, off) => { ctx.lineDashOffset = -(off % 36); ctx.stroke(p); });
+    }
+    ctx.setLineDash([]); ctx.lineDashOffset = 0; ctx.restore();
     ctx.lineCap = 'round';
     // traguardo
     const s0 = tr.s[0];
@@ -666,6 +753,40 @@ export class Scenery {
       ctx.fillRect(-sq + row * sq, -W / 2 + col * sq, sq, sq);
     }
     ctx.restore();
+  }
+
+  /* ---------- ponte: ombra sulla strada di sotto, impalcato, parapetti ---------- */
+  drawDeck(ctx) {
+    const d = this.deck;
+    if (!d || !this.R.inView(d.x, d.y, d.rad)) return;
+    const th = this.th, W = this.tr.width;
+    ctx.save(); ctx.translate(SX * 34, SY * 34); ctx.fillStyle = 'rgba(0,0,0,0.32)'; ctx.fill(d.shadow); ctx.restore();
+    ctx.fillStyle = '#a7adb3'; ctx.fill(d.slab);
+    ctx.lineJoin = 'round'; ctx.lineCap = 'butt';
+    ctx.lineWidth = W + 5; ctx.strokeStyle = shade(th.road, -0.3); ctx.stroke(d.road);
+    ctx.lineWidth = W; ctx.strokeStyle = this.roadPat; ctx.stroke(d.road);
+    ctx.lineWidth = 3.5; ctx.strokeStyle = th.edge; ctx.stroke(d.edges);
+    ctx.lineWidth = 8; ctx.strokeStyle = '#6f767d'; ctx.stroke(d.rails);
+    ctx.lineWidth = 5; ctx.strokeStyle = '#e9ecef'; ctx.stroke(d.rails);
+    ctx.lineCap = 'round';
+  }
+
+  /* ---------- galleria: copertura con un po' di verde, trasparente se ci passa l'auto inquadrata ---------- */
+  drawTunnel(ctx, focus, dt) {
+    const t = this.tunnel;
+    if (!t) return;
+    const N = this.tr.N, inside = focus && ((focus.seg - t.a + N) % N) <= t.len;
+    t.alpha += ((inside ? 0.28 : 0.94) - t.alpha) * Math.min(1, dt * 5);
+    const b = t.bb, v = this.R.view;
+    if (b[2] < v.x0 || b[0] > v.x1 || b[3] < v.y0 || b[1] > v.y1) return;
+    ctx.save();
+    ctx.globalAlpha = t.alpha * 0.45; ctx.translate(SX * 26, SY * 26); ctx.fillStyle = '#000'; ctx.fill(t.roof); ctx.restore();
+    ctx.globalAlpha = t.alpha; ctx.fillStyle = '#8d8a80'; ctx.fill(t.roof);
+    ctx.strokeStyle = '#5b5850'; ctx.lineWidth = 6; ctx.stroke(t.roof);
+    ctx.fillStyle = '#4f7d3a'; ctx.globalAlpha = t.alpha * 0.9;
+    ctx.save(); ctx.clip(t.roof); ctx.lineWidth = 26; ctx.strokeStyle = '#4f7d3a'; ctx.setLineDash([60, 46]); ctx.stroke(t.lights); ctx.restore();
+    ctx.globalAlpha = 1 - t.alpha * 0.6; ctx.strokeStyle = '#ffd27a'; ctx.lineWidth = 3; ctx.setLineDash([6, 30]); ctx.stroke(t.lights); ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
   }
 
   /* ---------- livello del suolo: ombre, pubblico, decorazioni basse, auto parcheggiate ---------- */

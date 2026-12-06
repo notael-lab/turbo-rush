@@ -38,6 +38,7 @@ export function aiControl(car, race) {
   // evita le auto davanti
   for (const o of race.cars) {
     if (o === car) continue;
+    if (tr.bridge && tr.level[o.seg] && tr.level[car.seg] && tr.level[o.seg] !== tr.level[car.seg]) continue;
     const dx = o.x - car.x, dy = o.y - car.y;
     const along = dx * fx + dy * fy;
     if (along < 0 || along > 120) continue;

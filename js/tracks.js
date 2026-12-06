@@ -1,5 +1,7 @@
 import { rng, hashStr, clamp } from './util.js';
 import { buildScenery } from './scenery.js';
+import { GEO } from './circuits-data.js';
+import { CIRCUITS, GP_THEMES, GP_CUPS } from './circuits.js';
 
 export const SCALE = 40;
 const SPACING = 16;
@@ -55,7 +57,10 @@ export const THEMES = {
   },
 };
 
-export const TRACKS = [
+Object.assign(THEMES, GP_THEMES);
+
+// Circuiti delle versioni precedenti (fantasia), non più in calendario in questo ramo.
+export const FANTASY_TRACKS = [
   { id: 'baia', name: 'Baia del Sole', theme: 'beach', width: 180, hazards: [],
     points: [[10, 40], [14, 20], [30, 10], [55, 12], [70, 22], [85, 15], [100, 22], [102, 42], [88, 55], [65, 50], [50, 62], [30, 66], [14, 58]] },
   { id: 'canyon', name: 'Canyon Rosso', theme: 'desert', width: 175,
@@ -78,21 +83,30 @@ export const TRACKS = [
     points: [[14, 14], [50, 10], [86, 14], [100, 26], [88, 38], [64, 32], [46, 33], [37, 43], [46, 52], [64, 53], [90, 54], [104, 64], [94, 78], [60, 80], [36, 74], [28, 58], [16, 46], [10, 30]] },
 ];
 
-export const CUPS = [
+export const TRACKS = CIRCUITS;
+export const CUPS = GP_CUPS;
+
+export const FANTASY_CUPS = [
   { id: 'sole', name: 'Coppa Sole', desc: '4 circuiti per iniziare', tracks: ['baia', 'canyon', 'foresta', 'stadio'], laps: 3, color: '#ffb703' },
   { id: 'tempesta', name: 'Coppa Tempesta', desc: 'Notte, ghiaccio, olio e lava', tracks: ['metropoli', 'ghiaccio', 'porto', 'vulcano'], laps: 3, color: '#4cc9f0' },
-  { id: 'campioni', name: 'Coppa Campioni', desc: 'Tutti gli 8 circuiti, 2 giri', tracks: TRACKS.map((t) => t.id), laps: 2, color: '#f72585' },
+  { id: 'campioni', name: 'Coppa Campioni', desc: 'Tutti gli 8 circuiti, 2 giri', tracks: FANTASY_TRACKS.map((t) => t.id), laps: 2, color: '#f72585' },
 ];
 
+// Circuiti reali: unità di gioco per metro (una monoposto di 46 unità ≈ 7,7 m: un po' più grande del vero,
+// come la larghezza della pista, così le proporzioni auto/pista restano quelle reali).
+export const M = 6;
+
 // Catmull-Rom centripeta: niente anelli o cuspidi anche con punti irregolari.
-function catmull(P, steps) {
+// steps: numero fisso di punti per tratto, oppure (se maxStep) tanti punti quanti servono per tratti di maxStep unità.
+function catmull(P, steps, maxStep = 0) {
   const n = P.length, out = [];
   const d = (a, b) => Math.pow(Math.hypot(b.x - a.x, b.y - a.y), 0.5) || 1e-4;
   for (let i = 0; i < n; i++) {
     const p0 = P[(i - 1 + n) % n], p1 = P[i], p2 = P[(i + 1) % n], p3 = P[(i + 2) % n];
     const t0 = 0, t1 = d(p0, p1), t2 = t1 + d(p1, p2), t3 = t2 + d(p2, p3);
-    for (let k = 0; k < steps; k++) {
-      const t = t1 + ((t2 - t1) * k) / steps;
+    const K = maxStep ? Math.max(2, Math.ceil(Math.hypot(p2.x - p1.x, p2.y - p1.y) / maxStep)) : steps;
+    for (let k = 0; k < K; k++) {
+      const t = t1 + ((t2 - t1) * k) / K;
       const L = (pa, pb, ta, tb) => ({ x: ((tb - t) * pa.x + (t - ta) * pb.x) / (tb - ta), y: ((tb - t) * pa.y + (t - ta) * pb.y) / (tb - ta) });
       const A1 = L(p0, p1, t0, t1), A2 = L(p1, p2, t1, t2), A3 = L(p2, p3, t2, t3);
       const B1 = L(A1, A2, t0, t2), B2 = L(A2, A3, t1, t3);
@@ -100,6 +114,19 @@ function catmull(P, steps) {
     }
   }
   return out;
+}
+
+// Smussatura gaussiana di una polilinea chiusa (sigma in campioni): toglie le piccole spezzature del rilievo.
+function smoothClosed(P, sigma) {
+  if (!sigma) return P;
+  const N = P.length, R = Math.ceil(sigma * 3), w = [];
+  for (let o = -R; o <= R; o++) w.push(Math.exp(-(o * o) / (2 * sigma * sigma)));
+  const ws = w.reduce((a, b) => a + b);
+  return P.map((_, i) => {
+    let x = 0, y = 0;
+    for (let o = -R; o <= R; o++) { const p = P[(i + o + N) % N], k = w[o + R]; x += p.x * k; y += p.y * k; }
+    return { x: x / ws, y: y / ws };
+  });
 }
 
 function resample(dense, spacing) {
@@ -139,10 +166,66 @@ export function getTrack(id) {
   return cache.get(id);
 }
 
+/* Muri dei circuiti reali, per lato e per segmento: si allontanano fino a wmax ma si fermano dove un punto
+   sarebbe più vicino a un altro tratto di pista (asse mediano), così due tratti vicini o l'interno di un
+   tornante non si sovrappongono mai. level: 1 = tratto che passa sotto il ponte, 2 = tratto sul ponte
+   (i due livelli si ignorano). */
+function wallLimits(s, N, sp, halfW, wmax, level) {
+  const CS = 64, grid = new Map(), key = (gx, gy) => gx * 65536 + gy;
+  for (let i = 0; i < N; i++) {
+    const k = key(Math.floor(s[i].x / CS), Math.floor(s[i].y / CS));
+    let c = grid.get(k); if (!c) grid.set(k, (c = [])); c.push(i);
+  }
+  const near = (i, j) => { let d = Math.abs(i - j); d = Math.min(d, N - d); return d <= 2; };
+  const out = [new Float32Array(N), new Float32Array(N)];
+  for (let i = 0; i < N; i++) {
+    const p = s[i], li = level[i];
+    for (let side = 0; side < 2; side++) {
+      const sg = side ? -1 : 1;
+      let lim = wmax;
+      for (let d = 10; d <= wmax + 0.01; d += 5) {
+        const qx = p.x + p.nx * sg * d, qy = p.y + p.ny * sg * d;
+        const r = Math.ceil(d / CS), gx = Math.floor(qx / CS), gy = Math.floor(qy / CS);
+        let bad = false;
+        for (let ox = -r; ox <= r && !bad; ox++) for (let oy = -r; oy <= r && !bad; oy++) {
+          const c = grid.get(key(gx + ox, gy + oy)); if (!c) continue;
+          for (const j of c) {
+            if (near(i, j)) continue;
+            const lj = level[j];
+            if (li && lj && li !== lj) continue;
+            const dx = s[j].x - qx, dy = s[j].y - qy;
+            if (dx * dx + dy * dy < (d - 1) * (d - 1)) { bad = true; break; }
+          }
+        }
+        if (bad) { lim = d - 6; break; }
+      }
+      out[side][i] = lim;
+    }
+  }
+  // variazioni graduali (niente "gradini" contro cui sbattere) e mai dentro la carreggiata
+  for (const w of out) {
+    for (let pass = 0; pass < 2; pass++) {
+      for (let c = 0; c < N * 2; c++) { const i = c % N, j = (i + N - 1) % N; w[i] = Math.min(w[i], w[j] + 4); }
+      for (let c = N * 2; c > 0; c--) { const i = c % N, j = (i + 1) % N; w[i] = Math.min(w[i], w[j] + 4); }
+    }
+    for (let i = 0; i < N; i++) w[i] = Math.max(w[i], halfW + 8);
+  }
+  return out;
+}
+
 export function buildTrack(def) {
   const theme = THEMES[def.theme];
-  const P = def.points.map(([x, y]) => ({ x: x * SCALE, y: y * SCALE }));
-  const { pts, spacing, length } = resample(catmull(P, 30), SPACING);
+  const real = !!def.geo;
+  let pts, spacing, length;
+  if (real) {
+    const g = GEO[def.geo], P = [];
+    for (let i = 0; i < g.length; i += 2) P.push({ x: (g[i] / 10) * M, y: (g[i + 1] / 10) * M });
+    const fine = resample(catmull(P, 0, M * 2), M * 2).pts; // un punto ogni 2 m
+    ({ pts, spacing, length } = resample(smoothClosed(fine, def.smooth ?? 2), SPACING));
+  } else {
+    const P = def.points.map(([x, y]) => ({ x: x * SCALE, y: y * SCALE }));
+    ({ pts, spacing, length } = resample(catmull(P, 30), SPACING));
+  }
   const N = pts.length;
   const s = pts.map((p) => ({ x: p.x, y: p.y }));
   for (let i = 0; i < N; i++) {
@@ -162,33 +245,70 @@ export function buildTrack(def) {
     let sum = 0; for (let o = -3; o <= 3; o++) sum += kRaw[(i + o + N) % N];
     s[i].k = sum / 7;
   }
-  {
+  // partenza: per i circuiti reali la linea vera (in metri dal primo punto del rilievo), altrimenti a 3/5 del rettilineo più lungo
+  let st = 0;
+  if (real) st = Math.round((def.start * M) / spacing) % N;
+  else {
     const r0 = findRuns(s)[0];
-    if (r0) {
-      const st = (r0.a + Math.min(r0.len - 2, Math.max(28, Math.round(r0.len * 0.6)))) % N;
-      const rot = s.splice(0, st); s.push(...rot);
-    }
+    if (r0) st = (r0.a + Math.min(r0.len - 2, Math.max(28, Math.round(r0.len * 0.6)))) % N;
   }
-  const width = def.width, halfW = width / 2, shoulder = 64, wallDist = halfW + shoulder;
+  if (st) { const rot = s.splice(0, st); s.push(...rot); }
+  // indice (dopo la rotazione) del punto a "m" metri dall'inizio del rilievo
+  const atM = (m) => ((Math.round((m * M) / spacing) - st) % N + N) % N;
+
+  const width = def.width, halfW = width / 2, shoulder = def.shoulder ?? 64, wallDist = halfW + shoulder;
 
   // tratti in cui il tracciato si incrocia con se stesso (es. "otto"): niente muro
-  const open = new Uint8Array(N);
-  const skip = Math.ceil((wallDist * Math.PI * 1.15) / spacing);
-  for (let i = 0; i < N; i++) {
-    for (let j = 0; j < N; j++) {
-      let di = Math.abs(i - j); di = Math.min(di, N - di);
-      if (di <= skip) continue;
-      if (Math.hypot(s[i].x - s[j].x, s[i].y - s[j].y) < wallDist * 2 + 10) { open[i] = 1; break; }
+  const open = new Uint8Array(N), level = new Uint8Array(N);
+  let wallR, wallL, bridge = null;
+  if (real) {
+    // ponte (Suzuka): il tratto "over" passa sopra a quello che incrocia
+    if (def.bridge) {
+      const up = atM(def.bridge.over);
+      let low = -1, bd = Infinity;
+      for (let j = 0; j < N; j++) {
+        let di = Math.abs(j - up); di = Math.min(di, N - di);
+        if (di < 40) continue;
+        const d = Math.hypot(s[j].x - s[up].x, s[j].y - s[up].y);
+        if (d < bd) { bd = d; low = j; }
+      }
+      const K = Math.ceil((wallDist + 30) / spacing);
+      for (let o = -K; o <= K; o++) { level[(up + o + N) % N] = 2; level[(low + o + N) % N] = 1; }
+      bridge = { up, low, K };
+    }
+    [wallR, wallL] = wallLimits(s, N, spacing, halfW, wallDist, level);
+    // sul ponte: parapetti a filo della carreggiata
+    for (let i = 0; i < N; i++) if (level[i] === 2) { wallR[i] = Math.min(wallR[i], halfW + 14); wallL[i] = Math.min(wallL[i], halfW + 14); }
+  } else {
+    const skip = Math.ceil((wallDist * Math.PI * 1.15) / spacing);
+    for (let i = 0; i < N; i++) {
+      for (let j = 0; j < N; j++) {
+        let di = Math.abs(i - j); di = Math.min(di, N - di);
+        if (di <= skip) continue;
+        if (Math.hypot(s[i].x - s[j].x, s[i].y - s[j].y) < wallDist * 2 + 10) { open[i] = 1; break; }
+      }
     }
   }
   const openD = new Uint8Array(N);
   for (let i = 0; i < N; i++) if (open[i]) for (let o = -4; o <= 4; o++) openD[(i + o + N) % N] = 1;
+  if (!real) {
+    wallR = new Float32Array(N); wallL = new Float32Array(N);
+    for (let i = 0; i < N; i++) wallR[i] = wallL[i] = openD[i] ? wallDist * 1.7 : wallDist;
+  }
 
-  // profilo velocità per l'IA: v <= C * raggio, poi frenata all'indietro
-  const C = 2.5 * Math.sqrt(theme.grip);
-  const vmax = s.map((p) => Math.min(2000, C / Math.max(Math.abs(p.k), 1e-5)));
-  const D = 620;
+  // profilo velocità per l'IA: v <= C * raggio (auto arcade) o v <= sqrt(aLat * raggio) (monoposto), poi frenata all'indietro.
+  // Per le monoposto il raggio è quello della traiettoria ideale, più largo di quello della linea centrale.
+  const C = 2.5 * Math.sqrt(theme.grip), aLat = def.aLat || 0;
+  const vmax = s.map((p) => {
+    const k = Math.max(Math.abs(p.k), 1e-5);
+    if (!aLat) return Math.min(2000, C / k);
+    const r = 1 / k, rLine = r + Math.min(r * 0.3, halfW * 0.3);
+    return Math.min(2000, Math.sqrt(aLat * 0.85 * rLine));
+  });
+  const D = def.aiBrake || 620;
   for (let pass = 0; pass < 3; pass++) {
+    // monoposto: in uscita di curva si dà gas in modo progressivo (niente piede giù finché la curva non finisce)
+    if (aLat) for (let i = 1; i < N * 2; i++) { const pv = vmax[(i - 1) % N]; vmax[i % N] = Math.min(vmax[i % N], Math.sqrt(pv * pv + 2 * 300 * spacing)); }
     for (let i = N - 1; i >= 0; i--) {
       const nx = vmax[(i + 1) % N];
       vmax[i] = Math.min(vmax[i], Math.sqrt(nx * nx + 2 * D * spacing));
@@ -201,24 +321,31 @@ export function buildTrack(def) {
 
   const track = {
     id: def.id, name: def.name, theme: def.theme, def, s, N, spacing, length, width, halfW, shoulder, wallDist,
-    open: openD, grip: theme.grip, bounds: { minX, minY, maxX, maxY },
-    items: [], decos: [], lights: [],
+    open: openD, wallR, wallL, level, bridge, real, grip: theme.grip, bounds: { minX, minY, maxX, maxY },
+    items: [], decos: [], lights: [], corners: [], atM,
   };
+  // curve con il loro nome (in metri dal primo punto del rilievo)
+  if (def.corners) track.corners = def.corners.map(([m, name]) => ({ i: atM(m), name })).sort((a, b) => a.i - b.i);
+  // lunghezza mostrata: quella ufficiale per i circuiti reali
+  track.km = real ? def.real / 1000 : (length * 0.33) / 3600;
+  track.kmh = real ? 3.6 / M : 0.33;
 
   const R = rng(hashStr(def.id));
-  // pedane turbo sui due rettilinei più lunghi
   const runs = findRuns(s);
-  for (const r of runs.slice(0, 2)) {
-    if (r.len < 18) continue;
-    const i = (r.a + 4) % N;
-    const off = (R() - 0.5) * halfW * 0.8;
-    const p = s[i];
-    track.items.push({ type: 'boost', seg: i, x: p.x + p.nx * off, y: p.y + p.ny * off, h: p.h, r: 34 });
-  }
-  for (const hz of def.hazards) {
-    const i = Math.round(hz.t * N) % N, p = s[i], off = hz.off * halfW;
-    const r = hz.type === 'rock' ? 22 : hz.type === 'oil' ? 38 : 46;
-    track.items.push({ type: hz.type, seg: i, x: p.x + p.nx * off, y: p.y + p.ny * off, h: p.h, r, v: R() });
+  if (!real) {
+    // pedane turbo sui due rettilinei più lunghi
+    for (const r of runs.slice(0, 2)) {
+      if (r.len < 18) continue;
+      const i = (r.a + 4) % N;
+      const off = (R() - 0.5) * halfW * 0.8;
+      const p = s[i];
+      track.items.push({ type: 'boost', seg: i, x: p.x + p.nx * off, y: p.y + p.ny * off, h: p.h, r: 34 });
+    }
+    for (const hz of def.hazards) {
+      const i = Math.round(hz.t * N) % N, p = s[i], off = hz.off * halfW;
+      const r = hz.type === 'rock' ? 22 : hz.type === 'oil' ? 38 : 46;
+      track.items.push({ type: hz.type, seg: i, x: p.x + p.nx * off, y: p.y + p.ny * off, h: p.h, r, v: R() });
+    }
   }
 
   track.scene = buildScenery(track, theme, hashStr(def.id) ^ 0x5eed, runs);

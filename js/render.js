@@ -305,23 +305,6 @@ export function drawCar(ctx, spec, color, x, y, a, o = {}) {
   ctx.restore();
 }
 
-function offsetPaths(track, side) {
-  const s = track.s, N = track.N, d = track.wallDist * side;
-  const paths = [];
-  let cur = null;
-  let start = 0;
-  for (let i = 0; i < N; i++) if (track.open[i]) { start = i; break; }
-  for (let c = 0; c <= N; c++) {
-    const i = (start + c) % N;
-    if (track.open[i]) { if (cur) { paths.push(cur); cur = null; } continue; }
-    const p = s[i];
-    if (!cur) { cur = new Path2D(); cur.moveTo(p.x + p.nx * d, p.y + p.ny * d); }
-    else cur.lineTo(p.x + p.nx * d, p.y + p.ny * d);
-  }
-  if (cur) { if (!track.open.some((v) => v)) cur.closePath(); paths.push(cur); }
-  return paths;
-}
-
 export class Renderer {
   constructor(canvas) {
     this.c = canvas; this.ctx = canvas.getContext('2d');
@@ -345,7 +328,7 @@ export class Renderer {
     track.s.forEach((q, i) => (i ? p.lineTo(q.x, q.y) : p.moveTo(q.x, q.y)));
     p.closePath();
     this.road = p;
-    this.walls = [...offsetPaths(track, 1), ...offsetPaths(track, -1)];
+    this.miniBg = null;
     this.skids = []; this.particles = [];
     this.sc.setTrack(track, this.theme);
     const b = track.bounds;
@@ -384,7 +367,7 @@ export class Renderer {
     this.view = { x0, y0, x1, y1 };
     const sc = this.sc;
     sc.ground(ctx);
-    sc.drawTrack(ctx, this.road, this.walls);
+    sc.drawTrack(ctx);
     this.drawSkids(ctx);
     this.drawItems(ctx);
     this.drawGrid(ctx, race);
@@ -396,16 +379,11 @@ export class Renderer {
     if (gc && gc.visible && race.ghost) {
       drawCar(ctx, getCar(race.ghost.car), '#bfe9ff', gc.x, gc.y, gc.a, { alpha: 0.42, noShadow: true, accent: '#5aa9e6' });
     }
-    for (const car of race.cars) {
-      const vf = car.vx * Math.cos(car.a) + car.vy * Math.sin(car.a);
-      if (car.isPlayer && race.phase === 'countdown') {
-        ctx.strokeStyle = `rgba(255,255,255,${0.5 + 0.4 * Math.sin(this.time * 8)})`; ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.arc(car.x, car.y, car.spec.len * 0.8, 0, 7); ctx.stroke();
-      }
-      drawCar(ctx, car.spec, car.color, car.x, car.y, car.a, {
-        steer: car.inp.steer, brake: car.inp.brake > 0.1 && vf > 5, accent: car.accent,
-      });
-    }
+    // con un ponte: prima le auto a terra e sotto il ponte, poi l'impalcato, poi le auto che ci passano sopra
+    const lev = tr.bridge ? tr.level : null;
+    for (const car of race.cars) if (!lev || lev[car.seg] !== 2) this.car(ctx, car, race);
+    if (lev) { sc.drawDeck(ctx); for (const car of race.cars) if (lev[car.seg] === 2) this.car(ctx, car, race); }
+    sc.drawTunnel(ctx, focus, dt);
     this.drawParticles(ctx, 1);
     sc.tallPass(ctx, race);
     this.drawParticles(ctx, 2);
@@ -417,6 +395,18 @@ export class Renderer {
     const vg = ctx.createRadialGradient(this.c.width / 2, this.c.height / 2, Math.min(this.c.width, this.c.height) * 0.45, this.c.width / 2, this.c.height / 2, Math.max(this.c.width, this.c.height) * 0.75);
     vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, th.ember ? 'rgba(90,10,0,0.45)' : 'rgba(0,0,0,0.35)');
     ctx.fillStyle = vg; ctx.fillRect(0, 0, this.c.width, this.c.height);
+  }
+
+  car(ctx, car, race) {
+    if (!this.inView(car.x, car.y, 60)) return;
+    const vf = car.vx * Math.cos(car.a) + car.vy * Math.sin(car.a);
+    if (car.isPlayer && race.phase === 'countdown') {
+      ctx.strokeStyle = `rgba(255,255,255,${0.5 + 0.4 * Math.sin(this.time * 8)})`; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(car.x, car.y, car.spec.len * 0.8, 0, 7); ctx.stroke();
+    }
+    drawCar(ctx, car.spec, car.color, car.x, car.y, car.a, {
+      steer: car.inp.steer, brake: car.inp.brake > 0.1 && vf > 5, accent: car.accent,
+    });
   }
 
   drawGrid(ctx, race) {
@@ -600,12 +590,19 @@ export class Renderer {
     const sc = Math.min(W / m.w, H / m.h);
     const ox = (W - m.w * sc) / 2 - m.minX * sc, oy = (H - m.h * sc) / 2 - m.minY * sc;
     mc.setTransform(1, 0, 0, 1, 0, 0); mc.clearRect(0, 0, W, H);
+    if (!this.miniBg || this.miniBg.width !== W || this.miniBg.height !== H) {
+      const bg = document.createElement('canvas'); bg.width = W; bg.height = H;
+      const g = bg.getContext('2d');
+      g.setTransform(sc, 0, 0, sc, ox, oy); g.lineJoin = 'round';
+      const k = Math.max(1, 1 / (sc * 8)); // tratto leggibile anche per i circuiti lunghi
+      g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = tr.width * k + 140 * k; g.stroke(this.road);
+      g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = tr.width * 0.8 * k; g.stroke(this.road);
+      const s0 = tr.s[0];
+      g.fillStyle = '#111'; g.fillRect(s0.x - 50 * k, s0.y - 50 * k, 100 * k, 100 * k);
+      this.miniBg = bg;
+    }
+    mc.drawImage(this.miniBg, 0, 0);
     mc.setTransform(sc, 0, 0, sc, ox, oy);
-    mc.lineJoin = 'round';
-    mc.strokeStyle = 'rgba(0,0,0,0.55)'; mc.lineWidth = tr.width + 140; mc.stroke(this.road);
-    mc.strokeStyle = 'rgba(255,255,255,0.9)'; mc.lineWidth = tr.width * 0.8; mc.stroke(this.road);
-    const s0 = tr.s[0];
-    mc.fillStyle = '#111'; mc.fillRect(s0.x - 50, s0.y - 50, 100, 100);
     const dot = (x, y, r, col, stroke) => { mc.fillStyle = col; mc.beginPath(); mc.arc(x, y, r / sc, 0, 7); mc.fill(); if (stroke) { mc.strokeStyle = '#000'; mc.lineWidth = 1.5 / sc; mc.stroke(); } };
     if (race.ghostCar && race.ghostCar.visible) dot(race.ghostCar.x, race.ghostCar.y, 3.5, 'rgba(190,233,255,0.8)');
     for (const c of race.cars) if (!c.isPlayer) dot(c.x, c.y, 3.5, c.color, true);
@@ -844,14 +841,17 @@ export function drawTrackPreview(canvas, track) {
   const p = new Path2D();
   track.s.forEach((q, i) => (i ? p.lineTo(q.x, q.y) : p.moveTo(q.x, q.y))); p.closePath();
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = th.wall[0]; ctx.lineWidth = track.wallDist * 2 + 20; ctx.stroke(p);
-  ctx.strokeStyle = th.runoff; ctx.lineWidth = track.wallDist * 2; ctx.stroke(p);
-  ctx.strokeStyle = th.kerb ? th.kerb[0] : th.edge; ctx.lineWidth = track.width + 30; ctx.stroke(p);
-  ctx.strokeStyle = th.road; ctx.lineWidth = track.width; ctx.stroke(p);
+  // i circuiti reali sono lunghi: tratto un po' più spesso perché si legga anche in piccolo
+  const k = th.gp ? Math.max(1, 1.6 / (sc * 40)) : 1, wd = th.gp ? track.halfW + 50 : track.wallDist;
+  ctx.strokeStyle = th.wall[0]; ctx.lineWidth = (wd * 2 + 20) * k; ctx.stroke(p);
+  ctx.strokeStyle = th.runoff; ctx.lineWidth = wd * 2 * k; ctx.stroke(p);
+  ctx.strokeStyle = th.kerb ? th.kerb[0] : th.edge; ctx.lineWidth = (track.width + 30) * k; ctx.stroke(p);
+  ctx.strokeStyle = th.road; ctx.lineWidth = track.width * k; ctx.stroke(p);
   const s0 = track.s[0];
   ctx.save(); ctx.translate(s0.x, s0.y); ctx.rotate(s0.h);
+  ctx.scale(k, k);
   ctx.fillStyle = '#fff'; ctx.fillRect(-25, -track.width / 2, 50, track.width);
-  ctx.fillStyle = '#111'; for (let k = 0; k < 4; k++) ctx.fillRect(-25 + (k % 2) * 25, -track.width / 2 + k * track.width / 4, 25, track.width / 4);
+  ctx.fillStyle = '#111'; for (let q = 0; q < 4; q++) ctx.fillRect(-25 + (q % 2) * 25, -track.width / 2 + q * track.width / 4, 25, track.width / 4);
   ctx.restore();
   ctx.restore();
   if (th.night) { ctx.fillStyle = 'rgba(5,10,40,0.35)'; ctx.fillRect(0, 0, W, H); }
