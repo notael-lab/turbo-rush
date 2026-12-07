@@ -2,6 +2,7 @@
 // Produce: decorazioni sparse, aree (mare, laghi, ghiaccio, parchi...), "fiumi" (torrenti, lava, binari),
 // oggetti con altezza (edifici, mesa, gru, navi...), cartelloni, tribune, pubblico e cordoli in curva.
 import { rng } from './util.js';
+import { gpPits, gpDetails } from './scenery-gp.js';
 
 const TAU = Math.PI * 2;
 
@@ -131,7 +132,8 @@ export function buildScenery(track, theme, seed, runs) {
   };
   // tratti coperti (galleria): niente cartelloni o decorazioni alte sopra la copertura
   const tun = track.def.tunnel ? [track.atM(track.def.tunnel[0]), track.atM(track.def.tunnel[1])] : null;
-  const covered = (i) => !!tun && ((i - tun[0] + N) % N) <= ((tun[1] - tun[0] + N) % N) + 6;
+  const bank = track.def.banking != null ? track.atM(track.def.banking) : -1;
+  const covered = (i) => (!!tun && ((i - tun[0] + N) % N) <= ((tun[1] - tun[0] + N) % N) + 6) || (bank >= 0 && Math.min((i - bank + N) % N, (bank - i + N) % N) < 14);
   const sideOf = (i, side, off) => { const p = s[(i + N) % N]; return { x: p.x + p.nx * side * off, y: p.y + p.ny * side * off, h: p.h, p }; };
 
   /* ---------- cordoli solo in curva, ghiaia all'esterno delle curve strette ---------- */
@@ -162,6 +164,10 @@ export function buildScenery(track, theme, seed, runs) {
   /* ---------- portale di partenza ---------- */
   { const p = s[0]; scene.gantry = { x: p.x, y: p.y, h: p.h, nx: p.nx, ny: p.ny, span: halfW + 30 }; }
 
+  /* ---------- circuiti reali: box e tribuna principale (prima dei cartelloni) ---------- */
+  const H = { track, R, s, N, halfW, wd, dist, exact, add, prop, circles, freeC, inArea, sideOf, scene, X0, Y0, X1, Y1, decos, pointInPoly };
+  if (theme.gp) gpPits(H);
+
   /* ---------- cartelloni pubblicitari lungo i rettilinei ---------- */
   const nBoards = id === 'desert' || id === 'volcano' ? 1 : 3;
   runs.slice(0, nBoards).forEach((run, ri) => {
@@ -181,7 +187,7 @@ export function buildScenery(track, theme, seed, runs) {
   });
 
   /* ---------- pubblico all'esterno delle curve ---------- */
-  if (['beach', 'forest', 'stadium', 'snow', 'city'].includes(id)) {
+  if (theme.gp || ['beach', 'forest', 'stadium', 'snow', 'city'].includes(id)) {
     const ks = scene.kerbs.filter((k) => k.peak > 1 / 560).sort((a, b) => b.peak - a.peak).slice(0, 6);
     for (const k of ks) {
       const mid = (k.a + Math.floor(k.len / 2)) % N, side = -k.sgn, half = Math.min(8, Math.floor(k.len / 2));
@@ -239,6 +245,8 @@ export function buildScenery(track, theme, seed, runs) {
     return pts;
   };
   const flock = (kind, n) => { scene.birds = { kind, n, cx: (X0 + X1) / 2, cy: (Y0 + Y1) / 2, w: X1 - X0, h: Y1 - Y0, v: R() }; };
+
+  if (theme.gp) gpDetails(Object.assign(H, { pushArea, meander, flock, lake }));
 
   if (id === 'beach') {
     const c = coast(110, 90);

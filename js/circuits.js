@@ -9,6 +9,7 @@ export const CIRCUITS = [
   {
     id: 'suzuka', geo: 'suzuka', name: 'Suzuka', country: 'Giappone', flag: '🇯🇵', theme: 'gp-suzuka',
     real: 5807, start: 0, aLat: A_LAT, width: 116, shoulder: 92, laps: 3,
+    pit: { side: 1, from: -230, to: 300 },
     kind: 'Circuito a otto', desc: 'L\'unico tracciato a otto: le Esse, Degner, Spoon, la 130R e il ponte che scavalca la pista.',
     bridge: { over: 4698 },
     corners: [[470, 'Prima curva'], [1000, 'Esse'], [1560, 'Esse in salita'], [2066, 'Degner 1'], [2236, 'Degner 2'], [2330, 'Sotto il ponte'],
@@ -17,6 +18,7 @@ export const CIRCUITS = [
   {
     id: 'monaco', geo: 'monaco', name: 'Monaco', country: 'Principato di Monaco', flag: '🇲🇨', theme: 'gp-monaco',
     real: 3337, start: 2480, aLat: A_LAT, width: 96, shoulder: 16, laps: 3, aiBrake: 560,
+    pit: { side: 1, from: -170, to: 120 },
     kind: 'Circuito cittadino', desc: 'Strade strette tra i palazzi: Casinò, tornante, galleria e le curve del porto, con i muri a un passo.',
     tunnel: [640, 1010],
     corners: [[2646, 'Sainte Dévote'], [2950, 'Beau Rivage'], [3215, 'Massenet'], [15, 'Casinò'], [238, 'Mirabeau'], [362, 'Tornante Grand Hotel'],
@@ -26,6 +28,7 @@ export const CIRCUITS = [
   {
     id: 'silverstone', geo: 'silverstone', name: 'Silverstone', country: 'Regno Unito', flag: '🇬🇧', theme: 'gp-silverstone',
     real: 5891, start: 0, aLat: A_LAT, width: 132, shoulder: 120, laps: 3,
+    pit: { side: 1, from: -200, to: 190 },
     kind: 'Ex aeroporto', desc: 'Nato su una pista d\'atterraggio: curve velocissime come Copse e la sequenza Maggotts-Becketts-Chapel.',
     corners: [[280, 'Abbey'], [500, 'Farm'], [776, 'Village'], [884, 'The Loop'], [1150, 'Aintree'], [1700, 'Wellington'], [2190, 'Brooklands'],
       [2330, 'Luffield'], [2720, 'Woodcote'], [3444, 'Copse'], [3660, 'Maggotts'], [3830, 'Becketts'], [4090, 'Chapel'], [4500, 'Hangar'],
@@ -34,6 +37,7 @@ export const CIRCUITS = [
   {
     id: 'spa', geo: 'spa', name: 'Spa-Francorchamps', country: 'Belgio', flag: '🇧🇪', theme: 'gp-spa',
     real: 7004, start: 0, aLat: A_LAT, width: 120, shoulder: 110, laps: 2,
+    pit: { side: 1, from: -260, to: 170 },
     kind: 'Circuito tra i boschi', desc: 'Il più lungo: sette chilometri nelle Ardenne, da La Source a Eau Rouge, Pouhon, Blanchimont e Bus Stop.',
     creek: 912,
     corners: [[236, 'La Source'], [910, 'Eau Rouge'], [1060, 'Raidillon'], [1600, 'Kemmel'], [2300, 'Les Combes'], [2506, 'Malmedy'],
@@ -43,6 +47,7 @@ export const CIRCUITS = [
   {
     id: 'monza', geo: 'monza', name: 'Monza', country: 'Italia', flag: '🇮🇹', theme: 'gp-monza',
     real: 5793, start: 0, aLat: A_LAT, width: 120, shoulder: 110, laps: 3,
+    pit: { side: 1, from: -330, to: 400 },
     kind: 'Tempio della velocità', desc: 'Rettilinei infiniti nel parco, tre varianti, le Lesmo, la Parabolica e la vecchia sopraelevata.',
     banking: 3050,
     corners: [[637, 'Variante del Rettifilo'], [1100, 'Curva Grande'], [1860, 'Variante della Roggia'], [2220, 'Lesmo 1'], [2576, 'Lesmo 2'],
@@ -51,6 +56,7 @@ export const CIRCUITS = [
   {
     id: 'interlagos', geo: 'interlagos', name: 'Interlagos', country: 'Brasile', flag: '🇧🇷', theme: 'gp-interlagos',
     real: 4309, start: 0, aLat: A_LAT, width: 120, shoulder: 92, laps: 3,
+    pit: { side: -1, from: -300, to: 240 },
     kind: 'Antiorario', desc: 'Senso antiorario tra i laghi di San Paolo: la Esse, la Descida do Lago, il Bico de Pato e la lunga salita dei box.',
     corners: [[385, 'Esse'], [575, 'Curva do Sol'], [900, 'Reta Oposta'], [1450, 'Descida do Lago'], [2040, 'Ferradura'], [2296, 'Laranjinha'],
       [2450, 'Pinheirinho'], [2724, 'Bico de Pato'], [2950, 'Mergulho'], [3218, 'Junção'], [3700, 'Subida dos Boxes']],

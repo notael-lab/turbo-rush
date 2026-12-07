@@ -199,7 +199,7 @@ function wallLimits(s, N, sp, halfW, wmax, level, cap = null) {
         }
         if (bad) { lim = d - 6; break; }
       }
-      out[side][i] = cap ? Math.min(lim, cap(i)) : lim;
+      out[side][i] = cap ? Math.min(lim, cap(i, sg)) : lim;
     }
   }
   // variazioni graduali (niente "gradini" contro cui sbattere) e mai dentro la carreggiata
@@ -260,7 +260,7 @@ export function buildTrack(def) {
 
   // tratti in cui il tracciato si incrocia con se stesso (es. "otto"): niente muro
   const open = new Uint8Array(N), level = new Uint8Array(N);
-  let wallR, wallL, bridge = null;
+  let wallR, wallL, bridge = null, pit = null;
   if (real) {
     // ponte (Suzuka): il tratto "over" passa sopra a quello che incrocia
     if (def.bridge) {
@@ -276,8 +276,15 @@ export function buildTrack(def) {
       for (let o = -K; o <= K; o++) { level[(up + o + N) % N] = 2; level[(low + o + N) % N] = 1; }
       bridge = { up, low, K };
     }
+    // corsia dei box lungo il rettilineo di partenza (metri dalla linea del via): lì il muretto è vicino alla pista
+    if (def.pit) {
+      const a = (Math.round((def.pit.from * M) / spacing) + N) % N, len = Math.round(((def.pit.to - def.pit.from) * M) / spacing);
+      pit = { a, len, side: def.pit.side };
+    }
+    const inPit = (i) => pit && ((i - pit.a + N) % N) <= pit.len;
     // sul ponte: parapetti a filo della carreggiata (raccordati gradualmente ai muri a terra)
-    [wallR, wallL] = wallLimits(s, N, spacing, halfW, wallDist, level, (i) => (level[i] === 2 ? halfW + 14 : Infinity));
+    [wallR, wallL] = wallLimits(s, N, spacing, halfW, wallDist, level,
+      (i, sg) => Math.min(level[i] === 2 ? halfW + 14 : Infinity, inPit(i) && sg === pit.side ? halfW + 24 : Infinity));
   } else {
     const skip = Math.ceil((wallDist * Math.PI * 1.15) / spacing);
     for (let i = 0; i < N; i++) {
@@ -320,7 +327,7 @@ export function buildTrack(def) {
 
   const track = {
     id: def.id, name: def.name, theme: def.theme, def, s, N, spacing, length, width, halfW, shoulder, wallDist,
-    open: openD, wallR, wallL, level, bridge, real, grip: theme.grip, bounds: { minX, minY, maxX, maxY },
+    open: openD, wallR, wallL, level, bridge, pit, real, grip: theme.grip, bounds: { minX, minY, maxX, maxY },
     items: [], decos: [], lights: [], corners: [], atM,
   };
   // curve con il loro nome (in metri dal primo punto del rilievo)

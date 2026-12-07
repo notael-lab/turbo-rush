@@ -413,6 +413,7 @@ export class Renderer {
     for (const car of race.cars) if (!lev || lev[car.seg] !== 2) this.car(ctx, car, race);
     if (lev) { sc.drawDeck(ctx); for (const car of race.cars) if (lev[car.seg] === 2) this.car(ctx, car, race); }
     sc.drawTunnel(ctx, focus, dt);
+    sc.drawOverpass(ctx, focus, dt);
     this.drawParticles(ctx, 1);
     sc.tallPass(ctx, race);
     this.drawParticles(ctx, 2);
