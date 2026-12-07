@@ -302,19 +302,15 @@ export function buildTrack(def) {
     for (let i = 0; i < N; i++) wallR[i] = wallL[i] = openD[i] ? wallDist * 1.7 : wallDist;
   }
 
-  // profilo velocità per l'IA: v <= C * raggio (auto arcade) o v <= sqrt(aLat * raggio) (monoposto), poi frenata all'indietro.
-  // Per le monoposto il raggio è quello della traiettoria ideale, più largo di quello della linea centrale.
-  const C = 2.5 * Math.sqrt(theme.grip), aLat = def.aLat || 0;
+  // profilo velocità per l'IA (e per la frenata assistita): v <= C * raggio, poi frenata all'indietro.
+  // Sui circuiti reali il raggio è quello della traiettoria ideale, più largo della linea centrale (si tagliano le corde).
+  const C = (real ? 2.6 : 2.5) * Math.sqrt(theme.grip);
   const vmax = s.map((p) => {
-    const k = Math.max(Math.abs(p.k), 1e-5);
-    if (!aLat) return Math.min(2000, C / k);
-    const r = 1 / k, rLine = r + Math.min(r * 0.3, halfW * 0.3);
-    return Math.min(2000, Math.sqrt(aLat * 0.85 * rLine));
+    const k = Math.max(Math.abs(p.k), 1e-5), r = 1 / k;
+    return Math.min(2000, C * (real ? r + Math.min(r, halfW) * 0.5 : r));
   });
-  const D = def.aiBrake || 620;
+  const D = def.aiBrake || (real ? 820 : 620);
   for (let pass = 0; pass < 3; pass++) {
-    // monoposto: in uscita di curva si dà gas in modo progressivo (niente piede giù finché la curva non finisce)
-    if (aLat) for (let i = 1; i < N * 2; i++) { const pv = vmax[(i - 1) % N]; vmax[i % N] = Math.min(vmax[i % N], Math.sqrt(pv * pv + 2 * 300 * spacing)); }
     for (let i = N - 1; i >= 0; i--) {
       const nx = vmax[(i + 1) % N];
       vmax[i] = Math.min(vmax[i], Math.sqrt(nx * nx + 2 * D * spacing));

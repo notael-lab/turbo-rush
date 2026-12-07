@@ -30,7 +30,8 @@ Edizione Gran Premio: monoposto a ruote scoperte sui **6 circuiti più iconici d
 | Interlagos | Brasile | 4,309 km | Antiorario | la Esse, Descida do Lago, Junção, salita dei box; laghi e città di San Paolo |
 
 - **Tracciati fedeli**: geometria reale (rilievi GeoJSON), griglia sul vero rettilineo di partenza, nomi delle curve mostrati in gara, corsia box sul lato giusto con i garage di ogni scuderia.
-- **6 scuderie di fantasia**, 2 piloti ciascuna (12 monoposto): caratteristiche diverse (velocità, accelerazione, frenata, curve veloci, agilità) che valgono anche per l'IA. Scegli la scuderia: guidi la monoposto del primo pilota.
+- **Guida arcade** come nel gioco originale: lo sterzo risponde a ogni velocità e quasi tutte le curve si fanno col gas a fondo. La **frenata assistita** (attiva di serie, si cambia dalle Opzioni) rallenta da sola la monoposto prima dei tornanti, così basta tenere il gas e sterzare; disattivandola si frena da soli e si possono fare tempi migliori. Carreggiate più larghe del vero, con lo stesso disegno dei circuiti.
+- **6 scuderie di fantasia**, 2 piloti ciascuna (12 monoposto): caratteristiche diverse (velocità, accelerazione, frenata, curve veloci, agilità) che valgono anche per l'IA e si equivalgono sul giro (meno di mezzo punto percentuale di differenza). Scegli la scuderia: guidi la monoposto del primo pilota.
 - **Partenza da Gran Premio**: cinque luci rosse, una al secondo, che si spengono dopo una pausa casuale.
 - **Punteggio reale** 25-18-15-12-10-8-6-4-2-1, classifica piloti e costruttori. Campionati: *Campionato del mondo* (6 gare), *Trittico europeo*, *Circuiti tecnici*; durata gare Breve / Normale / Lunga; dalla seconda gara si parte in ordine inverso di classifica.
 - **Modalità**: Gioca subito, Gara singola, Campionato, Sfida fantasma.

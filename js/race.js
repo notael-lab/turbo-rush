@@ -11,7 +11,7 @@ const NEUTRAL = { steer: 0, throttle: 0, brake: 0, handbrake: false };
  * entrants: [{ spec, color, name, isPlayer, ai }]
  * mode: 'race' | 'ghost' | 'attract'
  */
-export function createRace({ track, laps, mode, entrants, ghost = null, difficulty = 1 }) {
+export function createRace({ track, laps, mode, entrants, ghost = null, difficulty = 1, assist = false }) {
   const N = track.N;
   const cars = entrants.map((e, i) => {
     const car = createCar(e.spec, e.color, { name: e.name, isPlayer: e.isPlayer, ai: e.ai || makeAI(difficulty), id: i });
@@ -19,9 +19,9 @@ export function createRace({ track, laps, mode, entrants, ghost = null, difficul
     car.entry = e;
     car.num = e.num || 0; car.team = e.team || null; car.code = e.code || '';
     // compensazione: l'IA con auto lente non resta staccata (le monoposto sono già alla pari)
-    car.ai.comp = e.spec.aLat ? 1 : Math.pow(600 / e.spec.maxSpeed, 0.55);
-    // le doti in curva della monoposto valgono anche per l'IA: carico (aLat), aderenza e freni
-    if (e.spec.aLat) car.ai.corner *= Math.sqrt(e.spec.aLat / 420) * (1 + (e.spec.grip - 14) * 0.02) * (1 + (e.spec.brake - 720) / 720 * 0.08);
+    car.ai.comp = e.spec.f1 ? 1 : Math.pow(600 / e.spec.maxSpeed, 0.55);
+    // le doti in curva della monoposto valgono anche per l'IA: sterzo in velocità, agilità e aderenza
+    if (e.spec.f1) car.ai.corner *= (1 + (0.3 - e.spec.hs) * 0.4) * (1 + (e.spec.grip - 14) * 0.02) * Math.pow(e.spec.turn / 3.4, 0.3);
     const row = Math.floor(i / 2), col = i % 2;
     const seg = (N - 4 - row * 6 - col * 2) % N;
     const lat = (col ? 1 : -1) * track.halfW * 0.42 * (entrants.length === 1 ? 0 : 1);
@@ -32,7 +32,7 @@ export function createRace({ track, laps, mode, entrants, ghost = null, difficul
   });
   const player = cars.find((c) => c.isPlayer) || null;
   return {
-    track, laps, mode, cars, player, difficulty,
+    track, laps, mode, cars, player, difficulty, assist,
     phase: mode === 'attract' ? 'race' : 'countdown',
     countdown: mode === 'attract' ? 0 : 0.9, lights: 0, hold: 0.4 + Math.random() * 1.4,
     time: 0, tick: 0, finishCount: 0, endTimer: 0,
@@ -76,6 +76,22 @@ export function resetCar(race, car) {
   return true;
 }
 
+// Frenata assistita: se si arriva troppo veloci a una curva stretta, l'auto toglie gas e frena da sola
+// (stesso profilo di velocità dell'IA, con un piccolo margine). Basta tenere il gas e sterzare.
+const ASSIST = 1.04;
+function assisted(car, tr, inp) {
+  car.assist = false;
+  if (!car.onRoad || inp.brake > 0 || inp.handbrake) return inp;
+  const fx = Math.cos(car.a), fy = Math.sin(car.a), vf = car.vx * fx + car.vy * fy, p = tr.s[car.seg];
+  if (vf < 80 || fx * p.tx + fy * p.ty < 0.5) return inp; // lento, contromano o di traverso: nessun aiuto
+  const N = tr.N, m = 2 + Math.round((vf * 0.12) / tr.spacing);
+  let vt = Infinity;
+  for (let j = 0; j <= m; j++) vt = Math.min(vt, tr.s[(car.seg + j) % N].vmax * ASSIST);
+  if (vf > vt + 10) { car.assist = true; return { steer: inp.steer, throttle: 0, brake: clamp((vf - vt) / 110, 0, 1), handbrake: false }; }
+  if (vf > vt - 8 && inp.throttle > 0.5) return { steer: inp.steer, throttle: 0.5, brake: 0, handbrake: false };
+  return inp;
+}
+
 export function stepRace(race, playerInput) {
   const dt = DT, tr = race.track;
   race.tick++;
@@ -109,7 +125,7 @@ export function stepRace(race, playerInput) {
 
     let inp;
     if (!racing) inp = NEUTRAL;
-    else if (car.isPlayer && !car.finished) inp = playerInput;
+    else if (car.isPlayer && !car.finished) inp = race.assist ? assisted(car, tr, playerInput) : playerInput;
     else inp = aiControl(car, race);
     stepCar(car, tr, inp, dt, race.events);
   }

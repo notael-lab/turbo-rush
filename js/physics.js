@@ -66,10 +66,8 @@ export function stepCar(car, track, inp, dt, events) {
 
   // sterzo
   const sp = Math.abs(vf);
-  const auth = Math.min(1, sp / 110) * (1 - 0.3 * Math.min(1, sp / s.maxSpeed));
+  const auth = Math.min(1, sp / 110) * (1 - (s.hs ?? 0.3) * Math.min(1, sp / s.maxSpeed));
   let turn = inp.steer * s.turn * auth * (hb ? 1.5 : 1) * (vf >= 0 ? 1 : -1);
-  // monoposto: l'aderenza limita l'accelerazione laterale (raggio minimo che cresce col quadrato della velocità)
-  if (s.aLat && sp > 60) { const cap = (s.aLat * gripMul * (hb ? 1.4 : 1)) / sp; turn = Math.max(-cap, Math.min(cap, turn)); }
   if (car.spin > 0) { car.spin -= dt; turn += car.spinDir * 5.5 * Math.min(1, car.spin * 2); }
   car.av = turn;
   car.a += turn * dt;

@@ -20,7 +20,7 @@ const GP_LEN = { short: 'Breve', normal: 'Normale', long: 'Lunga' };
 const lapsFor = (def, len) => (len === 'short' ? 1 : len === 'long' ? def.laps * 2 : def.laps);
 
 const settings = Object.assign(
-  { sound: true, vibration: true, autoGas: true, touch: 'auto', steer: 'halves', quality: 'high', laps: 3, ghostLaps: 5, difficulty: 1, team: null, gpLen: 'normal', races: 0 },
+  { sound: true, vibration: true, autoGas: true, assist: true, touch: 'auto', steer: 'halves', quality: 'high', laps: 3, ghostLaps: 5, difficulty: 1, team: null, gpLen: 'normal', races: 0 },
   load('settings', {}),
 );
 const saveSettings = () => save('settings', settings);
@@ -331,7 +331,7 @@ function startRace(cfg) {
   const track = getTrack(cfg.trackId);
   const ghost = cfg.mode === 'ghost' ? ghostFor(cfg.trackId) : null;
   const race = createRace({
-    track, laps: cfg.laps, mode: cfg.mode, difficulty: cfg.difficulty, ghost,
+    track, laps: cfg.laps, mode: cfg.mode, difficulty: cfg.difficulty, ghost, assist: settings.assist,
     entrants: cfg.entrants.map((e) => ({ ...e, ref: e, ai: makeAI(e.isPlayer ? 2 : cfg.difficulty) })),
   });
   if (race.player) sound.setCar(race.player.spec.type);
@@ -636,6 +636,11 @@ function openOptions() {
   L.append(segOption('Sterzo touch', [['Metà schermo', 'halves'], ['Trascina', 'drag']], settings.steer, (v) => { settings.steer = v; steerNote.textContent = noteFor(v); updateTouchVisibility(); }));
   L.append(steerNote);
   L.append(segOption('Gas automatico (touch)', yn, settings.autoGas, (v) => { settings.autoGas = v; updateTouchVisibility(); }));
+  L.append(segOption('Frenata assistita', yn, settings.assist, (v) => { settings.assist = v; if (app.race) app.race.assist = v; }));
+  const assistNote = document.createElement('p');
+  assistNote.className = 'sub'; assistNote.style.cssText = 'margin:-4px 0 0;font-size:13px';
+  assistNote.textContent = 'La monoposto rallenta da sola prima dei tornanti: basta tenere il gas e sterzare. Senza, freni tu e puoi fare tempi migliori.';
+  L.append(assistNote);
   L.append(segOption('Grafica', [['Alta', 'high'], ['Leggera', 'low']], settings.quality, (v) => { settings.quality = v; renderer.quality = v; renderer.resize(); }));
   const reset = document.createElement('button');
   reset.className = 'btn small'; reset.innerHTML = '<span>Cancella record e fantasmi</span>';
