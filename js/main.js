@@ -1,3 +1,4 @@
+import { diag } from './diag.js'; // per primo: deve vedere tutti i canvas creati dal gioco
 import { TRACKS, CUPS, THEMES, getTrack } from './tracks.js';
 import { CARS, carStats, getCar } from './cars.js';
 import { createRace, stepRace, resetCar, POINTS, ghostFromLap } from './race.js';
@@ -24,6 +25,7 @@ const settings = Object.assign(
 const saveSettings = () => save('settings', settings);
 
 const renderer = new Renderer($('#game'));
+diag.attach(renderer);
 renderer.quality = settings.quality; renderer.resize();
 const input = new Input();
 input.vibrate = settings.vibration;
@@ -679,21 +681,20 @@ function drawInterpolated(race, draw) {
   }
 }
 
-// contatore FPS per la diagnosi (aggiungi ?fps all'indirizzo): fotogrammi al secondo, fotogramma più lento,
-// frequenza dei passi di fisica e risoluzione a cui si disegna
-const fpsBox = new URLSearchParams(location.search).has('fps') ? document.body.appendChild(Object.assign(document.createElement('div'), { className: 'fps' })) : null;
-const fpsStat = { n: 0, t: 0, worst: 0 };
-function fpsUpdate(ms) {
-  fpsStat.n++; fpsStat.t += ms; fpsStat.worst = Math.max(fpsStat.worst, ms);
-  if (fpsStat.t < 500) return;
-  const c = renderer.c;
-  fpsBox.textContent = `${Math.round((fpsStat.n * 1000) / fpsStat.t)} fps · max ${fpsStat.worst.toFixed(1)} ms · ${c.width}×${c.height} (${renderer.dpr.toFixed(2)}x)`;
-  fpsStat.n = 0; fpsStat.t = 0; fpsStat.worst = 0;
-}
-
+// pannello di diagnosi (?fps): misura quanto lavora il gioco a ogni fotogramma
 function frame(now) {
   requestAnimationFrame(frame);
-  if (fpsBox) fpsUpdate(now - last);
+  if (!diag.on) return tick(now);
+  const t0 = performance.now(), interval = now - last;
+  tick(now);
+  diag.frame(interval, performance.now() - t0);
+}
+function timed(key, fn) {
+  if (!diag.on) return fn();
+  const t0 = performance.now(); fn(); diag[key] += performance.now() - t0;
+}
+
+function tick(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   input.update(dt);
@@ -702,15 +703,15 @@ function frame(now) {
     if (!app.paused) {
       app.acc += dt;
       let n = 0;
-      while (app.acc >= DT && n < 12) { keepPrev(race); stepRace(race, window.__turbo.autopilot && race.player ? aiControl(race.player, race) : input.state); app.acc -= DT; n++; }
+      timed('phys', () => { while (app.acc >= DT && n < 12) { keepPrev(race); stepRace(race, window.__turbo.autopilot && race.player ? aiControl(race.player, race) : input.state); app.acc -= DT; n++; } });
       if (n >= 12) app.acc = 0;
       handleEvents(race, true);
       if (race.phase === 'done' && !app.resultsShown) { app.resultsShown = true; onRaceDone(); }
     }
-    drawInterpolated(race, () => {
+    timed('draw', () => drawInterpolated(race, () => {
       renderer.render(race, app.paused ? 0 : dt, race.player);
       if (!app.screen) updateHUD(race, dt);
-    });
+    }));
     const p = race.player;
     if (p && !app.paused && race.phase !== 'done') {
       const vf = Math.abs(forwardSpeed(p)), r = clamp(vf / p.spec.maxSpeed, 0, 1.3);
@@ -725,13 +726,13 @@ function frame(now) {
     if (at) {
       app.acc += dt;
       let n = 0;
-      while (app.acc >= DT && n < 12) { keepPrev(at); stepRace(at, null); app.acc -= DT; n++; }
+      timed('phys', () => { while (app.acc >= DT && n < 12) { keepPrev(at); stepRace(at, null); app.acc -= DT; n++; } });
       if (n >= 12) app.acc = 0;
       handleEvents(at, false);
       app.focusT += dt; app.attractT += dt;
       if (app.focusT > 9) { app.focusT = 0; app.attractFocus = (app.attractFocus + 1 + Math.floor(Math.random() * 4)) % at.cars.length; }
       if (app.attractT > 50) startAttract();
-      drawInterpolated(at, () => renderer.render(at, dt, at.cars[app.attractFocus]));
+      timed('draw', () => drawInterpolated(at, () => renderer.render(at, dt, at.cars[app.attractFocus])));
     }
     sound.engine(false, 0, 0, 0);
   }
