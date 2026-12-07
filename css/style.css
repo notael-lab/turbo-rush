@@ -139,6 +139,7 @@ tr.sep th { padding-top: 18px; }
 .help h3 { margin: 10px 0 4px; font-size: 16px; }
 .help p { margin: 4px 0; color: #cfd3e6; font-size: 14px; line-height: 1.5; }
 .legal { margin: 14px 0 0; text-align: center; font-size: 11.5px; color: var(--muted); opacity: .8; }
+.legal a { color: inherit; text-decoration: underline; }
 kbd { display: inline-block; min-width: 22px; text-align: center; padding: 1px 6px; border-radius: 6px; background: #2a2e47; border: 1px solid var(--line); border-bottom-width: 3px; font-family: var(--body); font-size: 12px; font-weight: 700; }
 
 /* HUD */

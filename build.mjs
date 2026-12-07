@@ -18,7 +18,7 @@ const DIST = resolve(ROOT, process.env.OUT_DIR || 'dist'); // OUT_DIR: cartella 
 const r = (...p) => join(ROOT, ...p);
 const d = (...p) => join(DIST, ...p);
 const hash = (s, n = 10) => createHash('sha256').update(s).digest('hex').slice(0, n);
-const BANNER = '/*! Turbo Rush © 2026 notael-lab. Tutti i diritti riservati: copia, modifica e ridistribuzione non autorizzate sono vietate. */\n';
+const BANNER = '/*! Turbo Rush © 2026 notael-lab. Tutti i diritti riservati: copia, modifica e ridistribuzione non autorizzate sono vietate.\n * Componenti di terze parti (tracciati "f1-circuits" © 2019-2025 Tomislav Bacinger, licenza MIT; font SIL OFL 1.1): vedi /licenze.txt */\n';
 const t0 = Date.now();
 
 // Domini su cui il gioco accetta di partire. Se qualcuno copia i file su un altro sito,
@@ -97,7 +97,7 @@ delete man.related_applications;
 writeFileSync(d('manifest.webmanifest'), JSON.stringify(man));
 
 // 5) risorse statiche
-for (const entry of ['icons', 'screenshots', 'fonts']) cpSync(r(entry), d(entry), { recursive: true });
+for (const entry of ['icons', 'screenshots', 'fonts', 'licenze.txt']) cpSync(r(entry), d(entry), { recursive: true });
 
 // 6) intestazioni HTTP di Cloudflare Pages: cache lunghissima solo per i file con hash o che non cambiano,
 //    e niente incorporamento del gioco in pagine di altri siti

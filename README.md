@@ -17,12 +17,30 @@ Versione identica a quella pubblicata (codice offuscato):
     npm run build
     python3 -m http.server 8000 -d dist
 
-## Contenuti
-- **Modalità**: Gioca subito (auto e pista casuali), Gara singola (1–5 giri, 3 livelli IA), Gran Premio (3 coppe a punti), Sfida fantasma (contro il tuo giro migliore salvato).
-- **8 circuiti** con temi e fondi diversi (asfalto, sterrato, ghiaccio, notte con fari) e ostacoli: pedane turbo, olio, fango, rocce; lo Stadio ha un incrocio a "otto".
-- **Scenari dettagliati** in pseudo-3D (parallasse): mare con onde e barche, mesa e rotolacampo nel deserto, città con isolati, finestre illuminate e neon, lago e torrente nella foresta, chalet e lago ghiacciato sotto la neve, tribune, maxischermo e dirigibile allo stadio, gru, navi e container al porto, vulcano con fiumi di lava. Cordoli solo in curva, vie di fuga in ghiaia, cartelloni, pubblico, semaforo di partenza, nuvole e meteo.
-- **8 veicoli** con statistiche e 3 livree ciascuno.
+## Contenuti (ramo `f1-gran-premio`)
+Edizione Gran Premio: monoposto a ruote scoperte sui **6 circuiti più iconici del mondiale**, con layout reali in scala.
+
+| Circuito | Paese | Lunghezza | Senso | Dettagli ricostruiti |
+|---|---|---|---|---|
+| Suzuka | Giappone | 5,807 km | Orario (a otto) | Ponte dell'incrocio, Esse, Degner, Spoon, 130R, chicane finale; ruota panoramica |
+| Monaco | Monaco | 3,337 km | Orario | Sainte-Dévote, Casinò con giardino, tornante del Grand Hotel, galleria, porto con yacht e moli, piscina, Rascasse |
+| Silverstone | Regno Unito | 5,891 km | Orario | Copse, Maggotts-Becketts-Chapel, Hangar Straight, Stowe; piste e hangar dell'ex aeroporto |
+| Spa-Francorchamps | Belgio | 7,004 km | Orario | La Source, Eau Rouge e Raidillon col ruscello sotto la pista, Kemmel, Pouhon, Blanchimont, Bus Stop |
+| Monza | Italia | 5,793 km | Orario | Variante del Rettifilo, Curva Grande, Lesmo, Ascari, Parabolica; sopraelevata col cavalcavia |
+| Interlagos | Brasile | 4,309 km | Antiorario | la Esse, Descida do Lago, Junção, salita dei box; laghi e città di San Paolo |
+
+- **Tracciati fedeli**: geometria reale (rilievi GeoJSON), griglia sul vero rettilineo di partenza, nomi delle curve mostrati in gara, corsia box sul lato giusto con i garage di ogni scuderia.
+- **6 scuderie di fantasia**, 2 piloti ciascuna (12 monoposto): caratteristiche diverse (velocità, accelerazione, frenata, curve veloci, agilità) che valgono anche per l'IA. Scegli la scuderia: guidi la monoposto del primo pilota.
+- **Partenza da Gran Premio**: cinque luci rosse, una al secondo, che si spengono dopo una pausa casuale.
+- **Punteggio reale** 25-18-15-12-10-8-6-4-2-1, classifica piloti e costruttori. Campionati: *Campionato del mondo* (6 gare), *Trittico europeo*, *Circuiti tecnici*; durata gare Breve / Normale / Lunga; dalla seconda gara si parte in ordine inverso di classifica.
+- **Modalità**: Gioca subito, Gara singola, Campionato, Sfida fantasma.
 - **Comandi**: tastiera, gamepad (anche nei menu), touch con gas automatico.
+
+Per rigenerare i tracciati dai GeoJSON in `tools/circuiti/`: `node tools/circuiti.mjs` (scrive `js/circuits-data.js`).
+
+### Crediti e marchi
+- Tracciati derivati da [f1-circuits](https://github.com/bacinger/f1-circuits) © 2019-2025 Tomislav Bacinger, **licenza MIT** (testo in `tools/circuiti/LICENSE.md` e in `licenze.txt`, pubblicato anche nel sito).
+- Turbo Rush è un gioco indipendente, non affiliato né approvato da campionati, federazioni, scuderie o autodromi. Nel gioco non compaiono marchi o nomi di campionati reali: i nomi di circuiti e curve indicano solo i luoghi, mentre scuderie, piloti e sponsor sono di fantasia.
 
 ## Installare il gioco come app
 Turbo Rush è una PWA: si installa e poi si gioca a tutto schermo, anche senza connessione. Nel menu principale il pulsante **⬇ Installa app** apre la finestra di installazione oppure spiega i passaggi per il tuo dispositivo:
@@ -33,9 +51,10 @@ Turbo Rush è una PWA: si installa e poi si gioca a tutto schermo, anche senza c
 Tenendo premuta l'icona (o col tasto destro) si aprono le scorciatoie *Gioca subito*, *Gran Premio* e *Sfida fantasma*. Quando esce una nuova versione, il gioco mostra l'avviso **Aggiorna**.
 
 ## Struttura
-- `js/tracks.js` – circuiti (spline → campioni), temi, coppe
-- `js/scenery.js` – generazione dello scenario (dati puri) · `js/scenery-render.js` – disegno di terreno, acqua, oggetti 3D e meteo
-- `js/cars.js` – veicoli · `js/physics.js` – fisica a passo fisso 120 Hz · `js/ai.js` – piloti IA
+- `js/circuits.js` – i 6 circuiti reali (curve, box, ponte, galleria, temi) · `js/circuits-data.js` – tracciati generati da `tools/circuiti.mjs`
+- `js/tracks.js` – costruzione della pista (campioni, muri, corsia box), coppe
+- `js/scenery.js` – generazione dello scenario (dati puri) · `js/scenery-gp.js` – dettagli di ogni circuito (box, porto, sopraelevata…) · `js/scenery-render.js` – disegno di terreno, acqua, oggetti 3D e meteo
+- `js/cars.js` – monoposto e scuderie · `js/physics.js` – fisica a passo fisso 120 Hz · `js/ai.js` – piloti IA
 - `js/race.js` – giri, classifiche, registrazione/riproduzione fantasma
 - `js/render.js` – grafica · `js/audio.js` – suoni sintetizzati · `js/input.js` – comandi
 - `js/main.js` – menu, modalità, HUD · `js/pwa.js` – installazione, scorciatoie, aggiornamenti · `sw.js` – cache offline

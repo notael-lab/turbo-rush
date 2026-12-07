@@ -1,10 +1,10 @@
 // Cache offline: dopo la prima visita il gioco (e l'app installata) funziona anche senza rete.
 // Cambia CACHE a ogni rilascio: il nuovo service worker riscarica tutto e la pagina propone "Aggiorna".
-const CACHE = 'turbo-rush-gp-v2';
+const CACHE = 'turbo-rush-gp-v3';
 const FILES = ['./', 'index.html', 'css/style.css', 'manifest.webmanifest',
   'fonts/russo-one-latin.woff2', 'fonts/rubik-latin.woff2',
   'icons/icon.svg', 'icons/favicon-32.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-192.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
-  'icons/shortcut-quick.png', 'icons/shortcut-gp.png', 'icons/shortcut-ghost.png',
+  'licenze.txt', 'icons/shortcut-quick.png', 'icons/shortcut-gp.png', 'icons/shortcut-ghost.png',
   'js/main.js', 'js/pwa.js', 'js/tracks.js', 'js/circuits.js', 'js/circuits-data.js', 'js/cars.js', 'js/physics.js', 'js/ai.js', 'js/race.js', 'js/render.js', 'js/scenery.js', 'js/scenery-gp.js', 'js/scenery-render.js',
   'js/input.js', 'js/audio.js', 'js/storage.js', 'js/util.js'];
 
