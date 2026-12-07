@@ -35,7 +35,8 @@ export function aiControl(car, race) {
   const kA = s[ahead].k;
   off += Math.sign(kA) * Math.min(1, Math.abs(kA) * 260) * tr.halfW * 0.45;
 
-  // evita le auto davanti
+  // evita le auto davanti; se è proprio sulla traiettoria e più lenta, rallenta invece di tamponarla
+  let follow = Infinity;
   for (const o of race.cars) {
     if (o === car) continue;
     if (tr.bridge && tr.level[o.seg] && tr.level[car.seg] && tr.level[o.seg] !== tr.level[car.seg]) continue;
@@ -44,6 +45,11 @@ export function aiControl(car, race) {
     if (along < 0 || along > 120) continue;
     const lat = -dx * fy + dy * fx;
     if (Math.abs(lat) < 36) off += (lat > 0 ? -1 : 1) * tr.halfW * 0.55;
+    const gap = along - (car.spec.len + o.spec.len) / 2;
+    if (Math.abs(lat) < (car.spec.wid + o.spec.wid) / 2 + 3 && gap < 12 + Math.max(0, vf) * 0.2) {
+      const ov = o.vx * fx + o.vy * fy;
+      follow = Math.min(follow, Math.max(35, ov + Math.max(0, gap - 4) * 3));
+    }
   }
   off = clamp(off, -tr.halfW * 0.72, tr.halfW * 0.72);
 
@@ -57,6 +63,7 @@ export function aiControl(car, race) {
   const m = 2 + Math.round(Math.max(0, vf) * 0.12 / tr.spacing);
   for (let j = 0; j <= m; j++) vt = Math.min(vt, s[(car.seg + j) % N].vmax * ai.corner);
   if (!car.onRoad) vt = Math.min(vt, car.spec.maxSpeed * 0.8);
+  vt = Math.min(vt, follow);
 
   let throttle = 1, brake = 0;
   if (vf > vt + 12) { throttle = 0; brake = clamp((vf - vt) / 110, 0, 1); }

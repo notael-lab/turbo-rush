@@ -9,6 +9,7 @@ export function createCar(spec, color, opts = {}) {
     x: 0, y: 0, a: 0, vx: 0, vy: 0, av: 0,
     seg: -1, pos: 0, lat: 0, trav: 0,
     radius: (spec.len + spec.wid) / 4.2,
+    hd: Math.hypot(spec.len, spec.wid) / 2, // semidiagonale: oltre questa distanza due auto non possono toccarsi
     boost: 0, oil: 0, mud: 0, spin: 0, slip: 0, onRoad: true, speedFactor: 1,
     inp: { steer: 0, throttle: 0, brake: 0, handbrake: false },
     lapsDone: 0, lapStart: 0, lapTimes: [], bestLap: null, finished: false, finishTime: null, place: 0, rank: 0,
@@ -144,6 +145,45 @@ export function stepCar(car, track, inp, dt, events) {
   }
 }
 
+// Contatto tra due auto viste come rettangoli orientati (lunghezza × larghezza), col teorema dell'asse
+// separatore. Restituisce la compenetrazione, la normale (da a verso b) e il punto di contatto, oppure null.
+// Prima l'ingombro era un cerchio di raggio ~ (lunghezza + larghezza) / 4: di fianco andava bene,
+// ma muso e coda finivano uno dentro l'altro per un terzo dell'auto.
+function boxContact(a, b) {
+  const ca = Math.cos(a.a), sa = Math.sin(a.a), cb = Math.cos(b.a), sb = Math.sin(b.a);
+  const la = a.spec.len / 2, wa = a.spec.wid / 2, lb = b.spec.len / 2, wb = b.spec.wid / 2;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  let pen = Infinity, nx = 0, ny = 0, face = 0;
+  for (let k = 0; k < 4; k++) {
+    // assi: direzione e fianco di a, poi di b
+    const ux = k === 0 ? ca : k === 1 ? -sa : k === 2 ? cb : -sb, uy = k === 0 ? sa : k === 1 ? ca : k === 2 ? sb : cb;
+    const ea = la * Math.abs(ca * ux + sa * uy) + wa * Math.abs(ca * uy - sa * ux);
+    const eb = lb * Math.abs(cb * ux + sb * uy) + wb * Math.abs(cb * uy - sb * ux);
+    const d = dx * ux + dy * uy, o = ea + eb - Math.abs(d);
+    if (o <= 0) return null;
+    if (o < pen) { pen = o; face = k; nx = d < 0 ? -ux : ux; ny = d < 0 ? -uy : uy; }
+  }
+  // punto di contatto: lo spigolo dell'auto che entra nel lato dell'altra (a metà lato se i due lati sono paralleli)
+  const sgn = (v) => (Math.abs(v) < 0.2 ? 0 : Math.sign(v));
+  let px, py, f, g;
+  if (face < 2) { // lato di a: entra lo spigolo di b più vicino ad a
+    f = sgn(cb * nx + sb * ny); g = sgn(cb * ny - sb * nx);
+    px = b.x - (lb * f * cb - wb * g * sb); py = b.y - (lb * f * sb + wb * g * cb);
+  } else { // lato di b: entra lo spigolo di a più vicino a b
+    f = sgn(ca * nx + sa * ny); g = sgn(ca * ny - sa * nx);
+    px = a.x + (la * f * ca - wa * g * sa); py = a.y + (la * f * sa + wa * g * ca);
+  }
+  if (!f || !g) {
+    // lati paralleli: il contatto sta a metà del tratto in cui i due lati si sovrappongono
+    const tx = -ny, ty = nx;
+    const ea = la * Math.abs(ca * tx + sa * ty) + wa * Math.abs(ca * ty - sa * tx), eb = lb * Math.abs(cb * tx + sb * ty) + wb * Math.abs(cb * ty - sb * tx);
+    const pa = a.x * tx + a.y * ty, pb = b.x * tx + b.y * ty;
+    const mid = (Math.max(pa - ea, pb - eb) + Math.min(pa + ea, pb + eb)) / 2, sh = mid - (px * tx + py * ty);
+    px += tx * sh; py += ty * sh;
+  }
+  return { pen, nx, ny, px, py };
+}
+
 export function collideCars(cars, events, level = null) {
   for (let i = 0; i < cars.length; i++) {
     const a = cars[i];
@@ -151,13 +191,12 @@ export function collideCars(cars, events, level = null) {
       const b = cars[j];
       // sul ponte e sotto il ponte non ci si tocca
       if (level && level[a.seg] && level[b.seg] && level[a.seg] !== level[b.seg]) continue;
-      const dx = b.x - a.x, dy = b.y - a.y, min = a.radius + b.radius;
-      if (Math.abs(dx) > min || Math.abs(dy) > min) continue;
-      const d = Math.hypot(dx, dy);
-      if (d >= min || d < 0.001) continue;
-      const nx = dx / d, ny = dy / d;
+      const dx = b.x - a.x, dy = b.y - a.y, far = a.hd + b.hd;
+      if (Math.abs(dx) > far || Math.abs(dy) > far || dx * dx + dy * dy > far * far) continue;
+      const c = boxContact(a, b);
+      if (!c) continue;
+      const { nx, ny, pen } = c;
       const ma = a.spec.mass, mb = b.spec.mass, im = 1 / ma + 1 / mb;
-      const pen = min - d;
       a.x -= nx * pen * (1 / ma) / im; a.y -= ny * pen * (1 / ma) / im;
       b.x += nx * pen * (1 / mb) / im; b.y += ny * pen * (1 / mb) / im;
       const rv = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
@@ -165,11 +204,11 @@ export function collideCars(cars, events, level = null) {
         const jimp = (-(1 + 0.35) * rv) / im;
         a.vx -= (jimp / ma) * nx; a.vy -= (jimp / ma) * ny;
         b.vx += (jimp / mb) * nx; b.vy += (jimp / mb) * ny;
-        // un pizzico di rotazione per rendere gli urti più vivaci
-        const cross = Math.sin(Math.atan2(ny, nx) - a.a);
-        a.a -= cross * Math.min(0.08, -rv / 4000) / ma;
-        b.a += Math.sin(Math.atan2(-ny, -nx) - b.a) * Math.min(0.08, -rv / 4000) / mb;
-        if (-rv > 60 && events) events.push({ type: 'car', a, b, power: -rv, x: a.x + nx * a.radius, y: a.y + ny * a.radius });
+        // rotazione dovuta al punto d'urto: un colpo sul muso o sulla coda fa girare l'auto, uno al centro no
+        const k = Math.min(0.08, -rv / 4000);
+        a.a -= (((c.px - a.x) * ny - (c.py - a.y) * nx) / (a.spec.len / 2)) * k / ma;
+        b.a += (((c.px - b.x) * ny - (c.py - b.y) * nx) / (b.spec.len / 2)) * k / mb;
+        if (-rv > 60 && events) events.push({ type: 'car', a, b, power: -rv, x: c.px, y: c.py });
       }
     }
   }
