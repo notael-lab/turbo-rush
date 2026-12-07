@@ -18,7 +18,8 @@ export class Sound {
   constructor() { this.ctx = null; this.enabled = true; this.volume = 0.55; this.profile = ENGINES.hatch; this.rpmS = 0; }
 
   unlock() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    // 'suspended' (sospeso da noi o dal browser) o 'interrupted' (Safari, es. dopo una chiamata): si riprende al primo tocco
+    if (this.ctx) { if (this.ctx.state !== 'running' && !this.hidden) this.ctx.resume().catch(() => {}); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     const c = (this.ctx = new AC());
@@ -71,6 +72,21 @@ export class Sound {
     this.sGain = c.createGain(); this.sGain.gain.value = 0;
     ss.connect(sf); sf.connect(sf2); sf2.connect(this.sGain); this.sGain.connect(this.master); ss.start();
     this.sFilter = sf;
+  }
+
+  // Pagina in secondo piano: il browser smette di chiamare i fotogrammi, quindi nessuno aggiornerebbe più
+  // il motore, che resterebbe acceso all'ultimo regime. Si azzerano subito i suoni continui e si sospende l'audio.
+  pause() {
+    this.hidden = true;
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (const g of [this.eGain, this.nGain, this.sGain]) { g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(0, t); }
+    this.rpmS = 0;
+    if (this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
+  }
+  resume() {
+    this.hidden = false;
+    if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
   }
 
   setEnabled(on) {

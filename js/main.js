@@ -369,7 +369,10 @@ function doReset() {
   if (r && r.player && !r.player.finished && resetCar(r, r.player)) sound.play('reset');
 }
 
-document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
+// in secondo piano (altra scheda, browser ridotto a icona, schermo spento): gara in pausa e audio sospeso
+document.addEventListener('visibilitychange', () => { if (document.hidden) { pauseGame(); sound.pause(); } else sound.resume(); });
+window.addEventListener('pagehide', () => sound.pause());
+window.addEventListener('pageshow', () => { if (!document.hidden) sound.resume(); });
 $('#btn-pause').addEventListener('click', (e) => { e.stopPropagation(); pauseGame(); });
 $('#btn-reset').addEventListener('click', (e) => { e.stopPropagation(); doReset(); });
 
@@ -746,4 +749,4 @@ requestAnimationFrame(frame);
 const pwa = initPWA({ show, act, inRace: () => !!app.race });
 
 // esposto per i test automatici
-window.__turbo = { app, settings, input, renderer, startRace, quickRace, pwa, autopilot: false };
+window.__turbo = { app, settings, input, renderer, sound, startRace, quickRace, pwa, autopilot: false };
