@@ -1,6 +1,6 @@
 // Cache offline: dopo la prima visita il gioco (e l'app installata) funziona anche senza rete.
 // Cambia CACHE a ogni rilascio: il nuovo service worker riscarica tutto e la pagina propone "Aggiorna".
-const CACHE = 'turbo-rush-v8';
+const CACHE = 'turbo-rush-v9';
 const FILES = ['./', 'index.html', 'css/style.css', 'manifest.webmanifest',
   'fonts/russo-one-latin.woff2', 'fonts/rubik-latin.woff2',
   'icons/icon.svg', 'icons/favicon-32.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-192.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',

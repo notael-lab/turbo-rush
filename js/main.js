@@ -650,8 +650,47 @@ function startAttract() {
 
 let last = performance.now();
 app.acc = 0;
+
+// Interpolazione: la fisica avanza a passi fissi di 1/120 s, lo schermo va a 60, 75, 120, 144, 165 Hz…
+// Disegnando solo l'ultimo passo, certi fotogrammi farebbero avanzare le auto di due passi e altri di nessuno
+// (movimento a scatti). Si disegna invece lo stato intermedio tra gli ultimi due passi.
+function keepPrev(race) {
+  for (const c of race.cars) { c.px = c.x; c.py = c.y; c.pa = c.a; }
+  const g = race.ghostCar; g.px = g.x; g.py = g.y; g.pa = g.a;
+}
+function lerpOne(o, t, sv, k) {
+  sv[k] = o.x; sv[k + 1] = o.y; sv[k + 2] = o.a;
+  if (o.px === undefined) return;
+  const dx = o.x - o.px, dy = o.y - o.py;
+  if (dx * dx + dy * dy > 40000) return; // riposizionamento o salto: niente interpolazione
+  let da = o.a - o.pa;
+  while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
+  o.x = o.px + dx * t; o.y = o.py + dy * t; o.a = o.pa + da * t;
+}
+function drawInterpolated(race, draw) {
+  const t = clamp(app.acc / DT, 0, 1), sv = race._sv || (race._sv = []), cars = race.cars;
+  for (let i = 0; i < cars.length; i++) lerpOne(cars[i], t, sv, i * 3);
+  lerpOne(race.ghostCar, t, sv, cars.length * 3);
+  try { draw(); } finally {
+    for (let i = 0; i <= cars.length; i++) { const o = i < cars.length ? cars[i] : race.ghostCar; o.x = sv[i * 3]; o.y = sv[i * 3 + 1]; o.a = sv[i * 3 + 2]; }
+  }
+}
+
+// contatore FPS per la diagnosi (aggiungi ?fps all'indirizzo): fotogrammi al secondo, fotogramma più lento,
+// frequenza dei passi di fisica e risoluzione a cui si disegna
+const fpsBox = new URLSearchParams(location.search).has('fps') ? document.body.appendChild(Object.assign(document.createElement('div'), { className: 'fps' })) : null;
+const fpsStat = { n: 0, t: 0, worst: 0 };
+function fpsUpdate(ms) {
+  fpsStat.n++; fpsStat.t += ms; fpsStat.worst = Math.max(fpsStat.worst, ms);
+  if (fpsStat.t < 500) return;
+  const c = renderer.c;
+  fpsBox.textContent = `${Math.round((fpsStat.n * 1000) / fpsStat.t)} fps · max ${fpsStat.worst.toFixed(1)} ms · ${c.width}×${c.height} (${renderer.dpr.toFixed(2)}x)`;
+  fpsStat.n = 0; fpsStat.t = 0; fpsStat.worst = 0;
+}
+
 function frame(now) {
   requestAnimationFrame(frame);
+  if (fpsBox) fpsUpdate(now - last);
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   input.update(dt);
@@ -660,13 +699,15 @@ function frame(now) {
     if (!app.paused) {
       app.acc += dt;
       let n = 0;
-      while (app.acc >= DT && n < 12) { stepRace(race, window.__turbo.autopilot && race.player ? aiControl(race.player, race) : input.state); app.acc -= DT; n++; }
+      while (app.acc >= DT && n < 12) { keepPrev(race); stepRace(race, window.__turbo.autopilot && race.player ? aiControl(race.player, race) : input.state); app.acc -= DT; n++; }
       if (n >= 12) app.acc = 0;
       handleEvents(race, true);
       if (race.phase === 'done' && !app.resultsShown) { app.resultsShown = true; onRaceDone(); }
     }
-    renderer.render(race, app.paused ? 0 : dt, race.player);
-    if (!app.screen) updateHUD(race, dt);
+    drawInterpolated(race, () => {
+      renderer.render(race, app.paused ? 0 : dt, race.player);
+      if (!app.screen) updateHUD(race, dt);
+    });
     const p = race.player;
     if (p && !app.paused && race.phase !== 'done') {
       const vf = Math.abs(forwardSpeed(p)), r = clamp(vf / p.spec.maxSpeed, 0, 1.3);
@@ -681,13 +722,13 @@ function frame(now) {
     if (at) {
       app.acc += dt;
       let n = 0;
-      while (app.acc >= DT && n < 12) { stepRace(at, null); app.acc -= DT; n++; }
+      while (app.acc >= DT && n < 12) { keepPrev(at); stepRace(at, null); app.acc -= DT; n++; }
       if (n >= 12) app.acc = 0;
       handleEvents(at, false);
       app.focusT += dt; app.attractT += dt;
       if (app.focusT > 9) { app.focusT = 0; app.attractFocus = (app.attractFocus + 1 + Math.floor(Math.random() * 4)) % at.cars.length; }
       if (app.attractT > 50) startAttract();
-      renderer.render(app.attract, dt, app.attract.cars[app.attractFocus]);
+      drawInterpolated(at, () => renderer.render(at, dt, at.cars[app.attractFocus]));
     }
     sound.engine(false, 0, 0, 0);
   }
