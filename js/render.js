@@ -344,8 +344,13 @@ export class Renderer {
     this.resize();
   }
   resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, this.quality === 'high' ? 2 : 1);
-    this.dpr = dpr; this.w = window.innerWidth; this.h = window.innerHeight;
+    this.w = window.innerWidth; this.h = window.innerHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, this.quality === 'high' ? 2 : 1);
+    // tetto di pixel disegnati: su monitor 1440p/4K (o finestre molto grandi) si disegna a una risoluzione
+    // un po' più bassa e il browser la ingrandisce, invece di riempire 4-8 milioni di pixel a ogni fotogramma
+    const maxPx = this.quality === 'high' ? 2.4e6 : 1.2e6, px = this.w * this.h * dpr * dpr;
+    if (px > maxPx) dpr *= Math.sqrt(maxPx / px);
+    this.dpr = dpr;
     this.c.width = Math.round(this.w * dpr); this.c.height = Math.round(this.h * dpr);
     this.light.width = Math.ceil(this.w / 2); this.light.height = Math.ceil(this.h / 2);
     this.baseZoom = clamp(Math.sqrt(this.w * this.h) / 540, 0.75, 2.6);
@@ -367,12 +372,12 @@ export class Renderer {
     // la camera guarda avanti nella direzione di marcia, senza superare ~1/3 dello schermo
     const look = 0.42, maxL = Math.min(this.w, this.h) / this.cam.z * 0.3;
     const tx = car.x + clamp(car.vx * look, -maxL, maxL), ty = car.y + clamp(car.vy * look, -maxL, maxL);
-    const k = Math.min(1, dt * 4.5);
+    const k = 1 - Math.exp(-dt * 4.5); // uguale a qualsiasi frequenza dello schermo
     this.cam.x += (tx - this.cam.x) * k; this.cam.y += (ty - this.cam.y) * k;
     const sp = Math.hypot(car.vx, car.vy);
     // circuiti reali: camera più alta per vedere arrivare le curve a 300 all'ora
     const tz = this.baseZoom * (this.track && this.track.real ? 0.82 : 1) * (1 - 0.2 * Math.min(1, sp / 650));
-    this.cam.z += (tz - this.cam.z) * Math.min(1, dt * 1.5);
+    this.cam.z += (tz - this.cam.z) * (1 - Math.exp(-dt * 1.5));
   }
   addShake(v) { this.shake = Math.min(14, this.shake + v); }
 
