@@ -21,6 +21,7 @@ Versione identica a quella pubblicata (codice offuscato):
 - **Modalità**: Gioca subito (auto e pista casuali), Gara singola (1–5 giri, 3 livelli IA), Gran Premio (3 coppe a punti), Sfida fantasma (contro il tuo giro migliore salvato).
 - **8 circuiti** con temi e fondi diversi (asfalto, sterrato, ghiaccio, notte con fari) e ostacoli: pedane turbo, olio, fango, rocce; lo Stadio ha un incrocio a "otto".
 - **Scenari dettagliati** in pseudo-3D (parallasse): mare con onde e barche, mesa e rotolacampo nel deserto, città con isolati, finestre illuminate e neon, lago e torrente nella foresta, chalet e lago ghiacciato sotto la neve, tribune, maxischermo e dirigibile allo stadio, gru, navi e container al porto, vulcano con fiumi di lava. Cordoli solo in curva, vie di fuga in ghiaia, cartelloni, pubblico, semaforo di partenza, nuvole e meteo.
+- **Vista 3D (ramo `ambientazione-3d`)**: la camera prospettica è più bassa e legata all'area inquadrata, così edifici, alberi, tribune e rilievi mostrano i fianchi mentre la camera si muove. Muretti a bordo pista con facce in rilievo, auto con fiancate, colline/dune/montagne/cumuli a terrazze ombreggiate (con alberi sulle colline del bosco e pini sulle montagne), massi, pile di gomme, barili e casse solidi.
 - **8 veicoli** con statistiche e 3 livree ciascuno.
 - **Comandi**: tastiera, gamepad (anche nei menu), touch con gas automatico.
 

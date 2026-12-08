@@ -529,6 +529,36 @@ export function buildScenery(track, theme, seed, runs) {
     scene.wind = [22, -30];
   }
 
+  /* ---------- rilievi del terreno: colline, dune, montagne, cumuli (vista 3D) ---------- */
+  // Collinette a terrazze vicino alla pista: con la camera prospettica mostrano i fianchi e danno profondità.
+  // Sulle colline del bosco e sulle montagne innevate crescono alberi, disegnati alla quota del terreno.
+  const HILLS = {
+    beach: { n: 4, r: [110, 180], h: [26, 46], pal: 'dune' },
+    desert: { n: 4, r: [110, 190], h: [46, 84], pal: 'rock' },
+    forest: { n: 6, r: [150, 250], h: [56, 104], pal: 'grass', tree: 'tree' },
+    snow: { n: 5, r: [150, 250], h: [90, 150], pal: 'snow', tree: 'pine' },
+    stadium: { n: 3, r: [110, 170], h: [24, 38], pal: 'lawn' },
+    industrial: { n: 4, r: [70, 115], h: [38, 64], pal: 'gravel' },
+    volcano: { n: 5, r: [110, 200], h: [56, 104], pal: 'ash' },
+  }[id];
+  if (HILLS) {
+    for (let k = 0; k < HILLS.n; k++) {
+      const rad = HILLS.r[0] + R() * (HILLS.r[1] - HILLS.r[0]), sp = spot(rad * 1.15, wd + 46);
+      if (!sp) continue;
+      const h = HILLS.h[0] + R() * (HILLS.h[1] - HILLS.h[0]);
+      const hill = prop({ type: 'hill', x: sp.x, y: sp.y, r: rad, h, pal: HILLS.pal, pts: blobPts(sp.x, sp.y, rad, R, 28, 0.2), v: R(), trees: [] });
+      circles.push({ x: sp.x, y: sp.y, r: rad * 1.15 });
+      if (HILLS.tree) {
+        const nT = 3 + Math.floor(R() * 5);
+        for (let q = 0; q < nT; q++) {
+          // quota sul profilo della collina: z = h (1 - ρ²)
+          const an = R() * TAU, rho = 0.15 + R() * 0.6, x = sp.x + Math.cos(an) * rad * rho, y = sp.y + Math.sin(an) * rad * rho;
+          hill.trees.push({ type: HILLS.tree, x, y, z: h * (1 - rho * rho), r: HILLS.tree === 'pine' ? 20 + R() * 14 : 22 + R() * 18, rot: R() * TAU, v: R() });
+        }
+      }
+    }
+  }
+
   /* ---------- lampioni, pile di gomme, tribune ---------- */
   if (theme.lamps) {
     for (let i = 0; i < N; i += 11) {

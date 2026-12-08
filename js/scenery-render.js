@@ -6,11 +6,29 @@ import { rng } from './util.js';
 import { shade, drawDeco, drawCarSprite } from './render.js';
 import { CARS } from './cars.js';
 
-export const HC = 1250;
+// quota della camera: proporzionale all'area inquadrata (stessa prospettiva su telefono e monitor).
+// Più è bassa, più i lati di edifici, muri e auto si vedono: HK regola la forza dell'effetto 3D.
+const HK = 1.1;
+let HC = 700;
+export const camHeight = () => HC;
 const SX = 0.42, SY = 0.56; // ombra: spostamento per unità di altezza
 const LX = -0.6, LY = -0.8; // direzione verso il sole (pareti illuminate)
 const TAU = Math.PI * 2;
+const WALL_H = 24; // altezza dei muretti a bordo pista
 const TALL = { tree: 1, palm: 1, pine: 1, lamp: 1, umbrella: 1, flag: 1, stand: 1, cactus: 1 };
+// piccoli solidi a bordo pista (prima disegnati piatti): massi, pile di gomme, barili, casse
+const SOLID = { rock: 1, darkrock: 1, snowrock: 1, tires: 1, barrel: 1, crate: 1 };
+const ROCK_C = { rock: ['#9b8b78', '#b8a892'], darkrock: ['#2a201d', '#4a3a33'], snowrock: ['#8796a3', '#f4f8fb'] };
+// colori dei rilievi dal piede alla cima
+const HILL_PAL = {
+  dune: ['#d2b27a', '#dcc08a', '#e6cd9a', '#efdaab', '#f5e5bd'],
+  rock: ['#8e4322', '#a5532d', '#bb6738', '#cc7a46', '#d99158'],
+  grass: ['#3f6f2c', '#4c7f33', '#5a903b', '#69a145', '#7bb352'],
+  snow: ['#7d8a99', '#9aa7b5', '#c3cdd8', '#e4ebf2', '#ffffff'],
+  lawn: ['#4d8a34', '#579a3b', '#62a843', '#6db44b', '#78bf54'],
+  gravel: ['#5f5c57', '#6e6b65', '#7d7a73', '#8c8981', '#9a978f'],
+  ash: ['#2a1f1b', '#352822', '#41312a', '#4e3b32', '#5c463b'],
+};
 const CAR_COLORS = ['#c0392b', '#2471a3', '#f1c40f', '#ecf0f1', '#2c3e50', '#27ae60', '#8e44ad', '#7f8c8d'];
 const PEOPLE = ['#e63946', '#f1faee', '#a8dadc', '#ffb703', '#457b9d', '#2a9d8f', '#ff7eb6', '#2b2d42'];
 const ADS = [
@@ -23,6 +41,11 @@ let PX = 0, PY = 0, CX = 0, CY = 0;
 const P = (x, y, h) => { const k = h / (HC - h); PX = x + (x - CX) * k; PY = y + (y - CY) * k; };
 const S = (h) => HC / (HC - h);
 const mod = (a, n) => ((a % n) + n) % n;
+// miscela di due colori esadecimali (risultato esadecimale, così si può ancora schiarire con shade)
+function mix(a, b, t) {
+  const A = parseInt(a.slice(1), 16), B = parseInt(b.slice(1), 16), ch = (sh) => Math.round(((A >> sh) & 255) * (1 - t) + ((B >> sh) & 255) * t);
+  return '#' + ((1 << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).slice(1);
+}
 function cv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 const litC = (c, nx, ny, amt = 0.24) => shade(c, (nx * LX + ny * LY) * amt - 0.1);
 
@@ -231,6 +254,14 @@ export class Scenery {
     if (!this.ads || (fontOk && !this.adsFont)) { this.ads = ADS.map((a) => adSprite(a, fontOk ? '"Russo One", sans-serif' : 'Impact, sans-serif')); this.adsFont = fontOk; }
     this.screenCv = cv(256, 112); this.screenTxt = '';
     this.wallSide = shade(theme.wall[0], -0.4);
+    // muri ai lati della pista: punti alla base, lunghezza progressiva (per le strisce) e normale verso la pista
+    this.wallPts = [1, -1].map((side) => {
+      const d = track.wallDist * side, pts = new Float32Array(N * 2), len = new Float32Array(N + 1);
+      for (let i = 0; i < N; i++) { pts[i * 2] = s[i].x + s[i].nx * d; pts[i * 2 + 1] = s[i].y + s[i].ny * d; }
+      for (let i = 1; i <= N; i++) { const a = (i - 1) * 2, b = (i % N) * 2; len[i] = len[i - 1] + Math.hypot(pts[b] - pts[a], pts[b + 1] - pts[a + 1]); }
+      return { side, pts, len };
+    });
+    this.wallShades = [-1, -0.5, 0, 0.5, 1].map((l) => shade(theme.wall[0], -0.5 + l * 0.18));
     this.shadowCol = id === 'snow' ? 'rgba(60,90,130,0.24)' : this.night ? 'rgba(0,0,0,0.3)' : 'rgba(0,0,0,0.22)';
 
     /* pista: linee di bordo, cordoli, ghiaia, traiettoria gommata, segni di frenata, rattoppi */
@@ -324,6 +355,32 @@ export class Scenery {
 
     for (const d of track.decos) {
       if (d.type === 'vent') this.vents.push(d);
+      if (SOLID[d.type]) {
+        const r = d.r;
+        if (d.type === 'crate') {
+          d._h = r * 1.7; d._c = rectPts(d, r * 2, r * 2); d._n = normals(d._c);
+          d._wc = []; for (let e = 0; e < 4; e++) d._wc.push(litC('#a06c35', d._n[e * 2], d._n[e * 2 + 1], 0.3));
+          shPoly([...d._c, ...shifted(d._c, d._h)]);
+        } else if (d.type === 'tires' || d.type === 'barrel') {
+          d._h = d.type === 'tires' ? 15 : 19;
+          shPoly([...circlePts(d.x, d.y, r, 10), ...circlePts(d.x + SX * d._h, d.y + SY * d._h, r, 10)]);
+        } else {
+          // masso: base irregolare e sommità più stretta, facce colorate secondo il sole
+          const b = [], t = [], v = d.v, hh = r * (d.type === 'darkrock' ? 0.95 : 0.8);
+          const ox = (Math.sin(v * 77) * 0.2 + LX * 0.1) * r, oy = (Math.cos(v * 91) * 0.2 + LY * 0.1) * r;
+          for (let k = 0; k < 7; k++) {
+            const an = (k / 7) * TAU + v * 3, rad = r * (0.8 + 0.2 * Math.sin(v * 50 + k * 2.1)), tk = 0.42 + 0.16 * Math.sin(v * 31 + k * 1.7);
+            b.push(d.x + Math.cos(an) * rad, d.y + Math.sin(an) * rad);
+            t.push(d.x + ox + Math.cos(an) * rad * tk, d.y + oy + Math.sin(an) * rad * tk);
+          }
+          const c = ROCK_C[d.type], n = normals(b);
+          d._h = hh; d._b = b; d._t = t; d._tc = c[1];
+          d._fc = []; for (let e = 0; e < 7; e++) d._fc.push(litC(c[0], n[e * 2], n[e * 2 + 1], 0.4));
+          shPoly([...b, ...shifted(t, hh)]);
+        }
+        T('solid', d, d.r + 24);
+        continue;
+      }
       if (!TALL[d.type]) { this.low.push(d); continue; }
       T(d.type, d, (d.w || d.r) + 30);
       switch (d.type) {
@@ -387,6 +444,30 @@ export class Scenery {
           p._lava = new Path2D(); p._lava.arc(p.x, p.y, p.r * 0.21, 0, TAU);
           shPoly([...circlePts(p.x, p.y, p.r, 20), ...circlePts(p.x + SX * p.h, p.y + SY * p.h, p.r * 0.38, 12)]);
           T('cone', p, p.r + 20);
+          continue;
+        }
+        case 'hill': {
+          // anelli a quote crescenti (paraboloide un po' irregolare): impilati in prospettiva formano il pendio
+          // ogni anello ha un gradiente nella direzione del sole: il bordo visibile è chiaro sul versante
+          // illuminato e scuro su quello in ombra, e il colore sale piano dal piede alla cima
+          const K = 13, r = rng(Math.floor(p.v * 1e6) + 13), pal = HILL_PAL[p.pal] || HILL_PAL.grass;
+          const colAt = (f) => { const x = f * (pal.length - 1), i = Math.min(pal.length - 2, Math.floor(x)); return mix(pal[i], pal[i + 1], x - i); };
+          let ox = 0, oy = 0;
+          p._rings = [];
+          for (let k = 0; k < K; k++) {
+            const f = k / K, rho = Math.sqrt(1 - f) * (k ? 0.98 : 1), h = p.h * f;
+            ox += (r() - 0.5) * p.r * 0.04; oy += (r() - 0.5) * p.r * 0.04;
+            const cx = p.x + ox * f, cy = p.y + oy * f, pts = [];
+            for (let i = 0; i < p.pts.length; i += 2) pts.push(cx + (p.pts[i] - p.x) * rho, cy + (p.pts[i + 1] - p.y) * rho);
+            const rad = p.r * rho * 1.2, c = colAt(f);
+            const g = ctx.createLinearGradient(cx + LX * rad, cy + LY * rad, cx - LX * rad, cy - LY * rad);
+            g.addColorStop(0, shade(c, 0.16)); g.addColorStop(0.45, c); g.addColorStop(1, shade(c, -0.3));
+            p._rings.push({ h, path: polyTo(new Path2D(), pts), g, edge: shade(c, -0.18) });
+            if (k === K - 1) p._top = pts;
+          }
+          p.trees.sort((a, b) => a.z - b.z);
+          shPoly([...p.pts, ...shifted(p._top, p.h)]);
+          T('hill', p, p.r + 20);
           continue;
         }
         case 'spire': {
@@ -647,15 +728,10 @@ export class Scenery {
       ctx.lineWidth = 3; ctx.setLineDash([34, 46]); ctx.strokeStyle = th.line; ctx.globalAlpha = 0.7;
       ctx.stroke(road); ctx.setLineDash([]); ctx.globalAlpha = 1;
     }
-    // muretti con altezza: ombra, fianco e sommità proiettata
-    const hW = 20, sW = S(hW);
+    // ombra dei muretti (i muretti veri, con altezza, si disegnano dopo le auto: wallPass)
     ctx.lineCap = 'butt';
-    ctx.save(); ctx.translate(SX * hW, SY * hW); ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 12; for (const p of walls) ctx.stroke(p); ctx.restore();
+    ctx.save(); ctx.translate(SX * WALL_H, SY * WALL_H); ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 12; for (const p of walls) ctx.stroke(p); ctx.restore();
     ctx.lineWidth = 10; ctx.strokeStyle = this.wallSide; for (const p of walls) ctx.stroke(p);
-    ctx.save(); ctx.translate(C.x * (1 - sW), C.y * (1 - sW)); ctx.scale(sW, sW);
-    ctx.lineWidth = 9; ctx.strokeStyle = th.wall[0]; for (const p of walls) ctx.stroke(p);
-    ctx.setLineDash([18, 18]); ctx.strokeStyle = th.wall[1]; ctx.lineWidth = 5; for (const p of walls) ctx.stroke(p);
-    ctx.setLineDash([]); ctx.restore();
     ctx.lineCap = 'round';
     // traguardo
     const s0 = tr.s[0];
@@ -757,6 +833,58 @@ export class Scenery {
     }
   }
 
+  // camera per questo fotogramma: centro dello schermo e quota proporzionale all'area inquadrata
+  setView(cx, cy, z, W, H) {
+    CX = cx; CY = cy; HC = HK * Math.sqrt(W * H) / z;
+    this.persp = { cx, cy, hc: HC };
+  }
+
+  /* ---------- muretti a bordo pista, in rilievo ---------- */
+  // Faccia verticale tra la base e la sommità proiettata, colorata secondo il sole, poi la sommità a strisce.
+  // Si disegnano dopo le auto: un muretto tra la camera e un'auto (su un altro tratto di pista) la copre.
+  wallPass(ctx) {
+    const tr = this.tr, N = tr.N, v = this.R.view, th = this.th, open = tr.open, pad = 40;
+    const sW = S(WALL_H), k = WALL_H / (HC - WALL_H);
+    const top = this._top || (this._top = new Float32Array(N * 2 + 4));
+    ctx.lineJoin = 'round';
+    for (const w of this.wallPts) {
+      const pts = w.pts;
+      let a = -1;
+      const flush = (i0, i1) => { // punti da i0 a i1 compresi (indici non ridotti modulo N)
+        const n = i1 - i0 + 1; if (n < 2) return;
+        for (let q = 0; q < n; q++) { const kk = ((i0 + q) % N) * 2, x = pts[kk], y = pts[kk + 1]; top[q * 2] = x + (x - CX) * k; top[q * 2 + 1] = y + (y - CY) * k; }
+        // facce a tratti di 6 segmenti, ognuno col suo colore (le curve si vedono sfumare)
+        for (let q0 = 0; q0 < n - 1; q0 += 6) {
+          const q1 = Math.min(n - 1, q0 + 6), ka = ((i0 + q0) % N) * 2, kb = ((i0 + q1) % N) * 2;
+          // normale del muretto rivolta verso la camera
+          let nx = pts[kb + 1] - pts[ka + 1], ny = -(pts[kb] - pts[ka]); const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l;
+          if ((CX - pts[ka]) * nx + (CY - pts[ka + 1]) * ny < 0) { nx = -nx; ny = -ny; }
+          const lit = Math.max(-1, Math.min(1, (nx * LX + ny * LY) * 1.4));
+          ctx.fillStyle = this.wallShades[Math.round((lit + 1) * 2)];
+          ctx.beginPath();
+          for (let q = q0; q <= q1; q++) { const kk = ((i0 + q) % N) * 2; q === q0 ? ctx.moveTo(pts[kk], pts[kk + 1]) : ctx.lineTo(pts[kk], pts[kk + 1]); }
+          for (let q = q1; q >= q0; q--) ctx.lineTo(top[q * 2], top[q * 2 + 1]);
+          ctx.closePath(); ctx.fill();
+        }
+        // sommità a strisce: lo sfasamento segue la lunghezza del muretto, così le strisce non scorrono
+        ctx.beginPath();
+        for (let q = 0; q < n; q++) q ? ctx.lineTo(top[q * 2], top[q * 2 + 1]) : ctx.moveTo(top[0], top[1]);
+        ctx.lineCap = 'butt';
+        ctx.lineWidth = 9 * sW; ctx.strokeStyle = th.wall[0]; ctx.stroke();
+        ctx.setLineDash([18 * sW, 18 * sW]); ctx.lineDashOffset = -w.len[i0 % N] * sW; ctx.strokeStyle = th.wall[1]; ctx.lineWidth = 5 * sW; ctx.stroke();
+        ctx.setLineDash([]); ctx.lineDashOffset = 0;
+        ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.stroke();
+      };
+      for (let i = 0; i <= N; i++) {
+        const kk = (i % N) * 2, x = pts[kk], y = pts[kk + 1];
+        const on = !open[i % N] && x > v.x0 - pad && x < v.x1 + pad && y > v.y0 - pad && y < v.y1 + pad;
+        if (on) { if (a < 0) a = i; } else if (a >= 0) { flush(a, i - 1); a = -1; }
+      }
+      if (a >= 0) flush(a, N);
+    }
+    ctx.lineCap = 'round';
+  }
+
   /* ---------- oggetti con altezza ---------- */
   tallPass(ctx, race) {
     const R = this.R, C = R.cam, list = this.vis;
@@ -782,6 +910,8 @@ export class Scenery {
         case 'box': this.box(ctx, o); break;
         case 'mesa': this.mesa(ctx, o); break;
         case 'cone': this.cone(ctx, o, t); break;
+        case 'hill': this.hill(ctx, o); break;
+        case 'solid': this.solid(ctx, o); break;
         case 'spire': this.spire(ctx, o); break;
         case 'ship': this.ship(ctx, o); break;
         case 'crane': this.crane(ctx, o, t); break;
@@ -801,10 +931,11 @@ export class Scenery {
     ctx.save(); ctx.translate(PX, PY); ctx.scale(s, s); if (!noRot && o.rot) ctx.rotate(o.rot);
     fn(); ctx.restore();
   }
-  pole(ctx, x, y, h, w, col) {
-    P(x, y, h);
+  pole(ctx, x, y, h, w, col, z = 0) {
     ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(PX, PY); ctx.stroke();
+    ctx.beginPath();
+    if (z) { P(x, y, z); ctx.moveTo(PX, PY); } else ctx.moveTo(x, y);
+    P(x, y, h); ctx.lineTo(PX, PY); ctx.stroke();
   }
   quad(ctx, ax, ay, bx, by, h0, h1) {
     P(ax, ay, h0); ctx.moveTo(PX, PY); P(bx, by, h0); ctx.lineTo(PX, PY);
@@ -812,21 +943,21 @@ export class Scenery {
   }
 
   tree(ctx, d) {
-    const r = d.r;
-    this.pole(ctx, d.x, d.y, 36, r * 0.22, '#5a3d22');
+    const r = d.r, z = d.z || 0;
+    this.pole(ctx, d.x, d.y, z + 36, r * 0.22, '#5a3d22', z);
     const c = d.v < 0.5 ? ['#2a6526', '#3a8532', '#55a847'] : ['#245828', '#357a35', '#4c9a46'];
-    let s = S(38); P(d.x, d.y, 38);
+    let s = S(z + 38); P(d.x, d.y, z + 38);
     ctx.fillStyle = c[0]; ctx.beginPath(); ctx.arc(PX, PY, r * s, 0, TAU); ctx.fill();
-    s = S(50); P(d.x, d.y, 50);
+    s = S(z + 50); P(d.x, d.y, z + 50);
     ctx.fillStyle = c[1]; ctx.beginPath();
     for (let k = 0; k < 5; k++) { const an = k * 1.25 + d.rot, x = PX + Math.cos(an) * r * 0.42 * s, y = PY + Math.sin(an) * r * 0.42 * s; ctx.moveTo(x + r * 0.5 * s, y); ctx.arc(x, y, r * 0.5 * s, 0, TAU); }
     ctx.fill();
-    s = S(60); P(d.x - r * 0.22, d.y - r * 0.24, 60);
+    s = S(z + 60); P(d.x - r * 0.22, d.y - r * 0.24, z + 60);
     ctx.fillStyle = c[2]; ctx.beginPath(); ctx.arc(PX, PY, r * 0.36 * s, 0, TAU); ctx.fill();
   }
   pine(ctx, d) {
     const r = d.r;
-    this.pole(ctx, d.x, d.y, 16, 4, '#5a3d22');
+    this.pole(ctx, d.x, d.y, (d.z || 0) + 16, 4, '#5a3d22', d.z || 0);
     if (!this.star) {
       this.star = new Path2D();
       for (let i = 0; i < 16; i++) { const an = (i / 16) * TAU, rad = i % 2 ? 0.62 : 1; i ? this.star.lineTo(Math.cos(an) * rad, Math.sin(an) * rad) : this.star.moveTo(rad, 0); }
@@ -835,10 +966,10 @@ export class Scenery {
       for (let i = 0; i < 8; i++) { const an = (i / 8) * TAU + 0.2; this.snowDots.moveTo(Math.cos(an) * 0.7 + 0.17, Math.sin(an) * 0.7); this.snowDots.arc(Math.cos(an) * 0.7, Math.sin(an) * 0.7, 0.17, 0, TAU); }
       this.snowTop = new Path2D(this.snowDots); this.snowTop.moveTo(0.32, 0); this.snowTop.arc(0, 0, 0.32, 0, TAU);
     }
-    const snow = this.id === 'snow';
+    const snow = this.id === 'snow', z = d.z || 0;
     const L = [[14, 1, '#2d5a3d'], [34, 0.72, '#3b7350'], [54, 0.45, '#4d8a62']];
-    for (const [h, k, c] of L) {
-      const s = S(h); P(d.x, d.y, h);
+    for (const [h0, k, c] of L) {
+      const h = h0 + z, s = S(h); P(d.x, d.y, h);
       ctx.save(); ctx.translate(PX, PY); ctx.scale(r * k * s, r * k * s); ctx.rotate(d.rot + h);
       ctx.fillStyle = c; ctx.fill(this.star);
       if (snow && k < 1) { ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.fill(k < 0.5 ? this.snowTop : this.snowDots); }
@@ -1070,6 +1201,75 @@ export class Scenery {
     if (!o._g) { o._g = ctx.createRadialGradient(o.x, o.y, 0, o.x, o.y, o.r * 0.21); o._g.addColorStop(0, '#ffe066'); o._g.addColorStop(0.5, '#ff7b1a'); o._g.addColorStop(1, '#a51d06'); }
     ctx.globalAlpha = 0.8 + 0.2 * Math.sin(t * 2.4); ctx.fillStyle = o._g; ctx.fill(o._lava); ctx.globalAlpha = 1;
     ctx.restore();
+  }
+  solid(ctx, d) {
+    const r = d.r, h = d._h;
+    switch (d.type) {
+      case 'tires': case 'barrel': {
+        // cilindro: dischi impilati dal basso, poi il coperchio
+        const tires = d.type === 'tires', body = tires ? '#1b1b1b' : d.v > 0.5 ? '#1f6fb2' : '#e2a72e';
+        const levels = tires ? [0, 5, 10] : [0, 6, 12];
+        for (const z of levels) {
+          const s = S(z); P(d.x, d.y, z);
+          ctx.fillStyle = tires ? (z === 5 ? '#262626' : '#141414') : shade(body, -0.3 + z * 0.01); ctx.beginPath(); ctx.arc(PX, PY, r * s, 0, TAU); ctx.fill();
+        }
+        const s = S(h); P(d.x, d.y, h);
+        if (tires) {
+          ctx.fillStyle = '#1b1b1b'; ctx.beginPath(); ctx.arc(PX, PY, r * s, 0, TAU); ctx.fill();
+          ctx.fillStyle = d.v > 0.5 ? '#e63946' : '#f1faee'; ctx.beginPath(); ctx.arc(PX, PY, r * 0.62 * s, 0, TAU); ctx.fill();
+          ctx.fillStyle = '#0d0d0d'; ctx.beginPath(); ctx.arc(PX, PY, r * 0.35 * s, 0, TAU); ctx.fill();
+        } else {
+          ctx.fillStyle = body; ctx.beginPath(); ctx.arc(PX, PY, r * s, 0, TAU); ctx.fill();
+          ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 1.5 * s; ctx.beginPath(); ctx.arc(PX, PY, r * 0.65 * s, 0, TAU); ctx.stroke();
+          ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.beginPath(); ctx.arc(PX + r * 0.35 * s, PY - r * 0.2 * s, r * 0.14 * s, 0, TAU); ctx.fill();
+        }
+        break;
+      }
+      case 'crate': {
+        const c = d._c;
+        for (let e = 0; e < 4; e++) {
+          const i = e * 2, j = ((e + 1) % 4) * 2, ax = c[i], ay = c[i + 1], bx = c[j], by = c[j + 1];
+          if ((CX - (ax + bx) / 2) * d._n[i] + (CY - (ay + by) / 2) * d._n[i + 1] <= 0) continue;
+          ctx.fillStyle = d._wc[e]; ctx.beginPath(); this.quad(ctx, ax, ay, bx, by, 0, h); ctx.fill();
+          ctx.strokeStyle = 'rgba(70,40,15,0.6)'; ctx.lineWidth = 1.5; ctx.stroke();
+        }
+        this.atH(ctx, d, h, () => {
+          ctx.fillStyle = '#b8823f'; ctx.fillRect(-r, -r, r * 2, r * 2);
+          ctx.strokeStyle = '#7a5025'; ctx.lineWidth = 2; ctx.strokeRect(-r + 2, -r + 2, r * 2 - 4, r * 2 - 4);
+          ctx.beginPath(); ctx.moveTo(-r + 2, -r + 2); ctx.lineTo(r - 2, r - 2); ctx.stroke();
+        });
+        break;
+      }
+      default: {
+        // masso: facce laterali dalla più lontana alla più vicina, poi la sommità
+        const b = d._b, t = d._t, n = b.length / 2, ord = [];
+        for (let e = 0; e < n; e++) { const i = e * 2, j = ((e + 1) % n) * 2; ord.push([e, ((b[i] + b[j]) / 2 - CX) ** 2 + ((b[i + 1] + b[j + 1]) / 2 - CY) ** 2]); }
+        ord.sort((a, c) => c[1] - a[1]);
+        for (const [e] of ord) {
+          const i = e * 2, j = ((e + 1) % n) * 2;
+          ctx.fillStyle = d._fc[e]; ctx.beginPath(); ctx.moveTo(b[i], b[i + 1]); ctx.lineTo(b[j], b[j + 1]);
+          P(t[j], t[j + 1], h); ctx.lineTo(PX, PY); P(t[i], t[i + 1], h); ctx.lineTo(PX, PY); ctx.closePath(); ctx.fill();
+        }
+        ctx.fillStyle = d._tc; ctx.beginPath();
+        for (let e = 0; e < n; e++) { P(t[e * 2], t[e * 2 + 1], h); e ? ctx.lineTo(PX, PY) : ctx.moveTo(PX, PY); }
+        ctx.closePath(); ctx.fill();
+      }
+    }
+  }
+  hill(ctx, o) {
+    for (const r of o._rings) {
+      const s = S(r.h);
+      ctx.save(); ctx.translate(CX * (1 - s), CY * (1 - s)); ctx.scale(s, s);
+      ctx.fillStyle = r.g; ctx.fill(r.path);
+      ctx.strokeStyle = r.edge; ctx.globalAlpha = 0.35; ctx.lineWidth = 1.5; ctx.stroke(r.path); ctx.globalAlpha = 1;
+      ctx.restore();
+    }
+    // alberi sulla collina: dai più lontani dalla camera ai più vicini
+    const T0 = o.trees;
+    if (T0.length) {
+      const ord = T0.map((d) => [d, (d.x - CX) ** 2 + (d.y - CY) ** 2]).sort((a, b) => b[1] - a[1]);
+      for (const [d] of ord) d.type === 'pine' ? this.pine(ctx, d) : this.tree(ctx, d);
+    }
   }
   spire(ctx, o) {
     const b = o._b, faces = [];

@@ -27,6 +27,8 @@ function rr(ctx, x, y, w, h, r) {
 const SS = 6; // risoluzione dello sprite (pixel per unità)
 const PAD = 6;
 const spriteCache = new Map();
+// altezza della carrozzeria per tipo di auto (vista 3D)
+const BODY_H = { hatch: 12, gt: 9, muscle: 10, formula: 5, '4x4': 15, van: 19, kart: 3, buggy: 8 };
 
 function bodyGrad(ctx, W, color) {
   const g = ctx.createLinearGradient(0, -W / 2, 0, W / 2);
@@ -282,6 +284,7 @@ export function drawCar(ctx, spec, color, x, y, a, o = {}) {
     rr(ctx, -hl, -hw, L, W, W * 0.35); ctx.fill();
     ctx.restore();
   }
+  ctx.save();
   ctx.translate(x, y); ctx.rotate(a);
   const open = t === 'formula' || t === 'kart' || t === 'buggy';
   const wl = open ? L * (t === 'kart' ? 0.24 : 0.22) : L * 0.21, ww = open ? W * (t === 'buggy' ? 0.3 : 0.26) : W * 0.2;
@@ -292,6 +295,25 @@ export function drawCar(ctx, spec, color, x, y, a, o = {}) {
     wheel(ctx, wxF, s * wy, wl, ww, steerA);
     wheel(ctx, wxR, s * wy, wl * (t === 'formula' ? 1.15 : 1), ww * (t === 'formula' || t === 'buggy' ? 1.2 : 1), 0);
   }
+  ctx.restore();
+  const pv = o.persp;
+  if (pv) {
+    // carrozzeria in rilievo: fiancate tra la sagoma a mezza altezza e il tetto, proiettato dalla camera
+    const hb = BODY_H[t] ?? 10, h0 = hb * 0.3, k1 = hb / (pv.hc - hb), k0 = h0 / (pv.hc - h0);
+    const bl = hl * (open ? 0.86 : 0.93), bw = hw * (t === 'formula' ? 0.62 : open ? 0.8 : 0.9);
+    const ca = Math.cos(a), sa = Math.sin(a), cx = [], cy = [];
+    for (const [u, w] of [[bl, -bw], [bl, bw], [-bl, bw], [-bl, -bw]]) { cx.push(x + u * ca - w * sa); cy.push(y + u * sa + w * ca); }
+    ctx.fillStyle = color[0] === '#' ? shade(color, -0.55) : '#1c1c1c'; ctx.beginPath();
+    for (let e = 0; e < 4; e++) {
+      const f = (e + 1) % 4;
+      ctx.moveTo(cx[e] + (cx[e] - pv.cx) * k0, cy[e] + (cy[e] - pv.cy) * k0); ctx.lineTo(cx[f] + (cx[f] - pv.cx) * k0, cy[f] + (cy[f] - pv.cy) * k0);
+      ctx.lineTo(cx[f] + (cx[f] - pv.cx) * k1, cy[f] + (cy[f] - pv.cy) * k1); ctx.lineTo(cx[e] + (cx[e] - pv.cx) * k1, cy[e] + (cy[e] - pv.cy) * k1); ctx.closePath();
+    }
+    ctx.fill();
+    const sc = pv.hc / (pv.hc - hb);
+    ctx.translate(x + (x - pv.cx) * k1, y + (y - pv.cy) * k1); ctx.scale(sc, sc);
+  } else ctx.translate(x, y);
+  ctx.rotate(a);
   const sp = carSprite(spec, color, accent);
   ctx.drawImage(sp, -hl - PAD, -hw - PAD, L + PAD * 2, W + PAD * 2);
   if (o.brake) {
@@ -388,6 +410,8 @@ export class Renderer {
     const x0 = cam.x - W / 2 / z - 30, y0 = cam.y - H / 2 / z - 30, x1 = cam.x + W / 2 / z + 30, y1 = cam.y + H / 2 / z + 30;
     this.view = { x0, y0, x1, y1 };
     const sc = this.sc;
+    // la prospettiva parte dal centro dello schermo (senza il tremolio degli urti)
+    sc.setView(cam.x, cam.y, z, W, H);
     sc.ground(ctx);
     sc.drawTrack(ctx, this.road, this.walls);
     this.drawSkids(ctx);
@@ -408,10 +432,11 @@ export class Renderer {
         ctx.beginPath(); ctx.arc(car.x, car.y, car.spec.len * 0.8, 0, 7); ctx.stroke();
       }
       drawCar(ctx, car.spec, car.color, car.x, car.y, car.a, {
-        steer: car.inp.steer, brake: car.inp.brake > 0.1 && vf > 5, accent: car.accent,
+        steer: car.inp.steer, brake: car.inp.brake > 0.1 && vf > 5, accent: car.accent, persp: sc.persp,
       });
     }
     this.drawParticles(ctx, 1);
+    sc.wallPass(ctx);
     sc.tallPass(ctx, race);
     this.drawParticles(ctx, 2);
     sc.sky(ctx);
