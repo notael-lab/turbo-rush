@@ -685,16 +685,8 @@ function blimpCanvas() {
   }
   return c;
 }
-// ombre delle nuvole (come nel 2D): 4 nuvole su un periodo di CLOUD_P unità, ripetibile senza giunture
+// ombre delle nuvole (come nel 2D): 4 nuvole che si ripetono ogni CLOUD_P unità
 const CLOUD_P = 3400;
-function cloudCanvas(sprite) {
-  const N = 512, k = N / CLOUD_P, c = cv(N, N), g = c.getContext('2d');
-  for (let i = 0; i < 4; i++) {
-    const sz = (700 + ((i * 397) % 600)) * k, x = ((i * 1291) % CLOUD_P) * k, y = ((i * 2113) % CLOUD_P) * k;
-    for (const ox of [-N, 0, N]) for (const oy of [-N, 0, N]) g.drawImage(sprite, x + ox - sz / 2, y + oy - sz * 0.35, sz, sz * 0.7);
-  }
-  return c;
-}
 // rotolacampo: anelli di rami intrecciati
 function weedGeo() {
   const r = rng(91), pos = [], nrm = [];
@@ -738,7 +730,7 @@ export class Renderer3D {
     this.beamTex = tex(beamCanvas());
     this.world = new THREE.Group(); this.tileGroup = new THREE.Group(); this.carGroup = new THREE.Group();
     this.scene.add(this.world, this.tileGroup, this.carGroup);
-    this.tiles = new Map(); this.paintCv = cv(512, 512); this.nightCv = cv(512, 512); this.lightSpr = lightSprite();
+    this.tiles = new Map(); this.paintCv = cv(512, 512); this.paintLo = cv(256, 256); this.nightCvs = new Map(); this.lightSpr = lightSprite();
     this.cars = new Map(); this.carTex = new Map();
     this.v3 = new THREE.Vector3(); this.v3b = new THREE.Vector3();
     // particelle (polvere, fumo, scintille) e bagliori notturni: punti con la stessa texture morbida
@@ -800,7 +792,7 @@ export class Renderer3D {
     this.fit = asp < 1 ? 1 + 0.45 * (1 - asp) : 1;
     this.baseZoom = 1;
     const tr = this.quality === 'high' ? 512 : 256;
-    if (tr !== this.tileRes) { this.tileRes = tr; this.paintCv.width = this.paintCv.height = tr; this.nightCv.width = this.nightCv.height = tr; this.clearTiles(); }
+    if (tr !== this.tileRes) { this.tileRes = tr; this.paintCv.width = this.paintCv.height = tr; this.paintLo.width = this.paintLo.height = tr / 2; this.nightCvs.clear(); this.clearTiles(); }
     this.parts.mat.uniforms.scale.value = (this.h * dpr) / (2 * Math.tan((vf * Math.PI) / 360));
     if (this.glow) this.glow.mat.uniforms.scale.value = this.parts.mat.uniforms.scale.value;
     if (this.flakes) this.flakes.mat.uniforms.scale.value = this.parts.mat.uniforms.scale.value;
@@ -810,7 +802,11 @@ export class Renderer3D {
   /* ---------- pista: tutto ciò che non cambia durante la gara ---------- */
   setTrack(track) {
     const r2 = this.r2;
-    r2.setTrack(track);
+    // i percorsi della pista creati dal 2D si registrano, per ritagliarne i tratti tassello per tassello
+    const P0 = globalThis.Path2D;
+    try { globalThis.Path2D = RecPath; r2.setTrack(track); } finally { globalThis.Path2D = P0; }
+    const sc0 = r2.sc;
+    this.trackPaths = [r2.road, ...r2.walls, sc0.gravelP, sc0.rubber, sc0.marks, sc0.patches, sc0.kerbP, ...sc0.edgeLines].every((q) => q && q.c) ? true : null;
     this.track = track; this.theme = r2.theme; this.id = track.theme; this.night = !!this.theme.night; this.race = null;
     this.disposeGroup(this.world); this.clearTiles();
     for (const e of this.cars.values()) this.dropCar(e);
@@ -851,15 +847,23 @@ export class Renderer3D {
     const parked = sc.sc.parked, items = tr.items, crowds = sc.crowds;
     sc.sc.parked = []; sc.crowds = []; // auto parcheggiate e pubblico sono oggetti 3D
     sc.ground(ctx);
-    sc.drawTrack(ctx, r2.road, r2.walls);
+    if (this.trackPaths) {
+      // solo i tratti dei percorsi che toccano questa zona (più il margine delle linee più larghe)
+      const cut = (q) => clipPath(q, x0, y0, x1, y1, tr.wallDist + 40);
+      const keep = { g: sc.gravelP, r: sc.rubber, m: sc.marks, p: sc.patches, k: sc.kerbP, e: sc.edgeLines };
+      sc.gravelP = cut(keep.g); sc.rubber = cut(keep.r); sc.marks = cut(keep.m); sc.patches = cut(keep.p); sc.kerbP = cut(keep.k); sc.edgeLines = keep.e.map(cut);
+      try { sc.drawTrack(ctx, cut(r2.road), r2.walls.map(cut)); } finally { sc.gravelP = keep.g; sc.rubber = keep.r; sc.marks = keep.m; sc.patches = keep.p; sc.kerbP = keep.k; sc.edgeLines = keep.e; }
+    } else sc.drawTrack(ctx, r2.road, r2.walls);
     tr.items = items.filter((it) => it.type === 'oil' || it.type === 'mud'); r2.drawItems(ctx); tr.items = items;
     if (this.race) r2.drawGrid(ctx, this.race);
     sc.lowPass(ctx, 0);
     sc.sc.parked = parked; sc.crowds = crowds;
     if (this.night) {
       // oscurità con i cerchi di luce dei lampioni (come il 2D, ma fissata nel terreno)
-      const n = this.nightCv, nc = n.getContext('2d');
-      if (n.width !== W || n.height !== H) { n.width = W; n.height = H; }
+      // tela per l'oscurità: una per ogni misura di tassello, una nuova (temporanea) per la mappa di base
+      let n = W === H && W <= 512 ? this.nightCvs.get(W) : null;
+      if (!n) { n = cv(W, H); if (W === H && W <= 512) this.nightCvs.set(W, n); }
+      const nc = n.getContext('2d');
       nc.setTransform(1, 0, 0, 1, 0, 0); nc.globalCompositeOperation = 'source-over'; nc.clearRect(0, 0, W, H);
       nc.fillStyle = 'rgba(4,8,30,0.72)'; nc.fillRect(0, 0, W, H);
       nc.globalCompositeOperation = 'destination-out'; nc.setTransform(k, 0, 0, k, -x0 * k, -y0 * k); nc.globalAlpha = 0.85;
@@ -881,6 +885,8 @@ export class Renderer3D {
     m.position.set(x0 + W / k / 2, -1.5, y0 + H / k / 2); m.scale.set(W / k, 1, H / k);
     const out = new THREE.Mesh(PLANE, new THREE.MeshBasicMaterial({ color: new THREE.Color(this.night ? '#20242c' : this.theme.ground[0]) }));
     out.position.set((x0 + x1) / 2, -3, (y0 + y1) / 2); out.scale.set(40000, 1, 40000);
+    // dopo i tasselli e lo scenario: la scheda grafica scarta subito i pixel già coperti
+    m.renderOrder = out.renderOrder = 1;
     this.world.add(m, out);
   }
 
@@ -888,16 +894,18 @@ export class Renderer3D {
     for (const e of this.tiles.values()) { e.mesh.material.map.dispose(); e.mesh.material.dispose(); }
     this.tiles.clear(); if (this.tileGroup) this.tileGroup.clear();
   }
-  makeTile(tx, ty) {
-    const R = this.tileRes, c = this.paintCv, x0 = tx * TS, y0 = ty * TS;
+  // lo = metà risoluzione (terreno lontano); e = tassello esistente da ridipingere a piena risoluzione
+  makeTile(tx, ty, lo = false, e = null) {
+    const R = lo ? this.tileRes / 2 : this.tileRes, c = lo ? this.paintLo : this.paintCv, x0 = tx * TS, y0 = ty * TS;
     this.paint(c.getContext('2d'), x0, y0, x0 + TS, y0 + TS, R / TS, R, R);
     const t = tex(c); t.anisotropy = this.aniso;
     this.gl.initTexture(t); // caricata subito: la tela si riusa per il tassello successivo
+    if (e) { e.mesh.material.map.dispose(); e.mesh.material.map = t; e.lo = lo; return e; }
     const mesh = new THREE.Mesh(PLANE, new THREE.MeshBasicMaterial({ map: t }));
     mesh.position.set(x0 + TS / 2, 0, y0 + TS / 2); mesh.scale.set(TS, 1, TS);
     mesh.matrixAutoUpdate = false; mesh.updateMatrix();
     this.tileGroup.add(mesh);
-    const e = { mesh, frame: this.frame };
+    e = { mesh, frame: this.frame, lo };
     this.tiles.set(tx * 65536 + ty, e);
     return e;
   }
@@ -911,28 +919,35 @@ export class Renderer3D {
     }
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (let i = 0; i < 8; i += 2) { x0 = Math.min(x0, P[i]); x1 = Math.max(x1, P[i]); y0 = Math.min(y0, P[i + 1]); y1 = Math.max(y1, P[i + 1]); }
-    this.gpoly = P;
+    this.gpoly = P; this.gbox = { x0, y0, x1, y1 };
     this.r2.view = { x0: x0 - 30, y0: y0 - 30, x1: x1 + 30, y1: y1 + 30 };
     return { x0, y0, x1, y1, P };
   }
+  // Il terreno lontano dalla camera (in verticale la vista arriva fino alla nebbia) si dipinge a metà
+  // risoluzione: lì un'unità del mondo occupa meno di un pixel, e costa un quarto. Avvicinandosi si ridipinge.
   updateTiles(budget) {
     this.frame++;
     const { x0, y0, x1, y1, P } = this.groundView(), f = this.focus || { x: this.cam.x, y: this.cam.y };
-    const need = [];
+    const need = [], cpx = this.camera.position.x, cpz = this.camera.position.z, FAR = 1300, NEAR = FAR - 150;
     const tx0 = Math.floor(x0 / TS), tx1 = Math.floor(x1 / TS), ty0 = Math.floor(y0 / TS), ty1 = Math.floor(y1 / TS);
     for (let tx = tx0; tx <= tx1; tx++) for (let ty = ty0; ty <= ty1; ty++) {
       if (!rectInPoly(tx * TS, ty * TS, TS, P)) continue;
       const cx = (tx + 0.5) * TS, cy = (ty + 0.5) * TS;
-      need.push([tx, ty, (cx - f.x) ** 2 + (cy - f.y) ** 2]);
+      need.push([tx, ty, (cx - f.x) ** 2 + (cy - f.y) ** 2, Math.hypot(cx - cpx, cy - cpz)]);
     }
     need.sort((a, b) => a[2] - b[2]);
-    let made = 0;
-    for (const [tx, ty] of need) {
+    let made = 0, cost = 0;
+    for (const [tx, ty, , dc] of need) {
       const k = tx * 65536 + ty;
       let e = this.tiles.get(k);
-      if (e) { this.tiles.delete(k); this.tiles.set(k, e); e.frame = this.frame; continue; }
-      if (made >= budget) continue;
-      e = this.makeTile(tx, ty); made++;
+      if (e) {
+        this.tiles.delete(k); this.tiles.set(k, e); e.frame = this.frame;
+        if (e.lo && dc < NEAR && cost < budget) { this.makeTile(tx, ty, false, e); made++; cost += 1; }
+        continue;
+      }
+      if (cost >= budget) continue;
+      const lo = dc > FAR;
+      e = this.makeTile(tx, ty, lo); made++; cost += lo ? 0.25 : 1;
     }
     for (const e of this.tiles.values()) e.mesh.visible = e.frame === this.frame;
     const MAX = need.length + 24;
@@ -1239,17 +1254,18 @@ export class Renderer3D {
       this.world.add(grp);
       this.blimp = { grp, B: sc.blimp };
     }
-    // ombre delle nuvole che scorrono col vento (di giorno)
+    // ombre delle nuvole che scorrono col vento (di giorno): un riquadro per nuvola, solo dove ci sono
     this.clouds = null;
     if (!this.night) {
-      const t = tex(cloudCanvas(this.r2.sc.cloud || lightSprite()), false); t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      const S = CLOUD_P * 2, g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute([-S / 2, 0, -S / 2, S / 2, 0, -S / 2, S / 2, 0, S / 2, -S / 2, 0, -S / 2, S / 2, 0, S / 2, -S / 2, 0, S / 2], 3));
-      g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 2, 2, 0, 0, 2, 2, 0, 2], 2));
+      const MAXQ = 16, g = new THREE.BufferGeometry(), pos = new Float32Array(MAXQ * 18), uv = new Float32Array(MAXQ * 12);
+      for (let i = 0; i < MAXQ; i++) uv.set([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1], i * 12);
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      g.setDrawRange(0, 0);
+      const t = tex(this.r2.sc.cloud || lightSprite(), false);
       const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, opacity: this.id === 'volcano' ? 0.32 : 0.2, side: THREE.DoubleSide }));
       m.frustumCulled = false; m.renderOrder = 1;
       this.world.add(m);
-      this.clouds = { m, t, S };
+      this.clouds = { m, g, pos, MAXQ };
     }
     // rotolacampo nel canyon
     this.weeds = null;
@@ -1323,9 +1339,23 @@ export class Renderer3D {
     const C = this.clouds;
     if (C) {
       C.m.visible = hq;
-      const [wx, wy] = this.track.scene.wind;
-      C.m.position.set(cx, 0.7, cy);
-      C.t.offset.set(mod((cx - C.S / 2 - wx * 0.7 * t) / CLOUD_P, 1), mod((cy - C.S / 2 - wy * 0.7 * t) / CLOUD_P, 1));
+      if (hq) {
+        // come nel 2D: 4 nuvole che si ripetono ogni CLOUD_P unità; si tengono le copie che toccano il terreno inquadrato
+        const [wx, wy] = this.track.scene.wind, P = C.pos, G = this.gbox;
+        let q = 0;
+        for (let i = 0; i < 4 && q < C.MAXQ; i++) {
+          const sz = 700 + ((i * 397) % 600), hx = sz / 2, hy = sz * 0.35;
+          const bx = (i * 1291) % CLOUD_P + wx * 0.7 * t, by = (i * 2113) % CLOUD_P + wy * 0.7 * t;
+          const x0 = bx + Math.floor((G.x0 - hx - bx) / CLOUD_P + 1) * CLOUD_P, y0 = by + Math.floor((G.y0 - hy - by) / CLOUD_P + 1) * CLOUD_P;
+          for (let x = x0; x - hx < G.x1 && q < C.MAXQ; x += CLOUD_P) for (let y = y0; y - hy < G.y1 && q < C.MAXQ; y += CLOUD_P) {
+            const h = 0.7, o = q * 18;
+            P.set([x - hx, h, y - hy, x + hx, h, y - hy, x + hx, h, y + hy, x - hx, h, y - hy, x + hx, h, y + hy, x - hx, h, y + hy], o);
+            q++;
+          }
+        }
+        C.g.setDrawRange(0, q * 6);
+        if (q) C.g.attributes.position.needsUpdate = true;
+      }
     }
     const Wd = this.weeds;
     if (Wd) {
@@ -1638,6 +1668,83 @@ export class Renderer3D {
 }
 
 const mod = (a, n) => ((a % n) + n) % n;
+
+/* ---------- percorsi ritagliabili ---------- */
+// Path2D che ricorda i comandi (solo spostamenti e segmenti; con altri comandi rinuncia: c = null)
+const Path2DBase = typeof Path2D === 'function' ? Path2D : class {};
+class RecPath extends Path2DBase {
+  constructor(p) { super(p); this.c = p ? null : []; }
+  moveTo(x, y) { super.moveTo(x, y); if (this.c) this.c.push(0, x, y); }
+  lineTo(x, y) { super.lineTo(x, y); if (this.c) this.c.push(1, x, y); }
+  closePath() { super.closePath(); if (this.c) this.c.push(2, 0, 0); }
+}
+for (const m of ['arc', 'arcTo', 'bezierCurveTo', 'quadraticCurveTo', 'rect', 'roundRect', 'ellipse', 'addPath']) {
+  if (Path2DBase.prototype[m]) RecPath.prototype[m] = function (...a) { this.c = null; return Path2DBase.prototype[m].apply(this, a); };
+}
+// sottopercorsi con lunghezze progressive (una volta sola per percorso)
+function subpaths(q) {
+  if (q._sub) return q._sub;
+  const c = q.c, out = [];
+  let cur = null;
+  const end = () => { if (cur && cur.p.length >= 4) out.push(cur); cur = null; };
+  for (let i = 0; i < c.length; i += 3) {
+    if (c[i] === 0) { end(); cur = { p: [c[i + 1], c[i + 2]], closed: false }; }
+    else if (c[i] === 1) { if (!cur) cur = { p: [c[i + 1], c[i + 2]], closed: false }; else cur.p.push(c[i + 1], c[i + 2]); }
+    else if (cur) { cur.closed = true; cur.p.push(cur.p[0], cur.p[1]); end(); }
+  }
+  end();
+  for (const sp of out) {
+    const P = sp.p, n = P.length / 2, L = new Float64Array(n);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let k = 0; k < n; k++) {
+      if (k) L[k] = L[k - 1] + Math.hypot(P[k * 2] - P[k * 2 - 2], P[k * 2 + 1] - P[k * 2 - 1]);
+      x0 = Math.min(x0, P[k * 2]); x1 = Math.max(x1, P[k * 2]); y0 = Math.min(y0, P[k * 2 + 1]); y1 = Math.max(y1, P[k * 2 + 1]);
+    }
+    sp.L = L; sp.box = [x0, y0, x1, y1];
+  }
+  return (q._sub = out);
+}
+// Path2D con i soli tratti che toccano il riquadro. Ogni tratto parte da un multiplo di DASH della lunghezza
+// percorsa: i tratteggi (cordoli 15+15, mezzeria 34+46) restano in fase con i tasselli vicini.
+const DASH = 240;
+function clipPath(q, X0, Y0, X1, Y1, M) {
+  if (!q || !q.c) return q;
+  const x0 = X0 - M, y0 = Y0 - M, x1 = X1 + M, y1 = Y1 + M, out = new Path2DBase();
+  let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+  const grow = (x, y) => { if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; };
+  for (const sp of subpaths(q)) {
+    const b = sp.box;
+    if (b[2] < x0 || b[0] > x1 || b[3] < y0 || b[1] > y1) continue;
+    const P = sp.p, n = P.length / 2;
+    if (n <= 8 || (b[0] >= x0 && b[2] <= x1 && b[1] >= y0 && b[3] <= y1)) { // piccolo o tutto dentro: intero
+      out.moveTo(P[0], P[1]); for (let k = 1; k < n; k++) out.lineTo(P[k * 2], P[k * 2 + 1]);
+      if (sp.closed) out.closePath();
+      grow(b[0], b[1]); grow(b[2], b[3]);
+      continue;
+    }
+    const L = sp.L;
+    // segmento j → j+1 che tocca il riquadro?
+    const hit = (j) => { const ax = P[j * 2], ay = P[j * 2 + 1], bx = P[j * 2 + 2], by = P[j * 2 + 3]; return !(Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.max(ay, by) < y0 || Math.min(ay, by) > y1); };
+    let k = 0;
+    while (k < n - 1) {
+      if (!hit(k)) { k++; continue; }
+      let e = k; while (e + 1 < n - 1 && hit(e + 1)) e++;
+      // inizio allineato al tratteggio: si torna indietro fino al multiplo di DASH
+      const Ls = Math.floor(L[k] / DASH) * DASH;
+      let j = k; while (j > 0 && L[j] > Ls) j--;
+      const seg = L[j + 1] - L[j], f = seg > 0 ? (Ls - L[j]) / seg : 0;
+      const sx = P[j * 2] + (P[j * 2 + 2] - P[j * 2]) * f, sy = P[j * 2 + 1] + (P[j * 2 + 3] - P[j * 2 + 1]) * f;
+      out.moveTo(sx, sy); grow(sx, sy);
+      for (let m = j + 1; m <= e + 1; m++) { out.lineTo(P[m * 2], P[m * 2 + 1]); grow(P[m * 2], P[m * 2 + 1]); }
+      k = e + 1;
+    }
+  }
+  // Chrome salta i tratti con motivo (asfalto, ghiaia) quando il riquadro dei punti del percorso non tocca la
+  // tela, anche se lo spessore della linea ci arriva: in quel caso (pista che sfiora il tassello) si usa
+  // il percorso intero, come prima.
+  if (bx0 <= bx1 && (bx1 < X0 || bx0 > X1 || by1 < Y0 || by0 > Y1)) return q;
+  return out;
+}
 // tassello [x0,x0+s]×[y0,y0+s] e trapezio convesso P (x,y,...): si toccano? (assi separatori)
 function rectInPoly(x0, y0, s, P) {
   const x1 = x0 + s, y1 = y0 + s, n = P.length / 2;

@@ -20,7 +20,7 @@ const DRIVERS = ['Vortex', 'Luna', 'Rocco', 'Mika', 'Zara', 'Bruno', 'Kira', 'Da
 const FIELD = 6;
 
 const settings = Object.assign(
-  { sound: true, vibration: true, autoGas: true, touch: 'auto', steer: 'halves', quality: 'high', view: '3d', laps: 3, ghostLaps: 5, difficulty: 1, car: null, liveries: {}, races: 0 },
+  { sound: true, vibration: true, autoGas: true, touch: 'auto', steer: 'halves', quality: 'high', view: '3d', fps: isTouch ? '60' : 'max', laps: 3, ghostLaps: 5, difficulty: 1, car: null, liveries: {}, races: 0 },
   load('settings', {}),
 );
 const saveSettings = () => save('settings', settings);
@@ -623,6 +623,11 @@ function openOptions() {
   L.append(segOption('Gas automatico (touch)', yn, settings.autoGas, (v) => { settings.autoGas = v; updateTouchVisibility(); }));
   if (renderer3d) L.append(segOption('Vista', [['3D', '3d'], ["Dall'alto", '2d']], settings.view, (v) => { settings.view = v; applyView(v); }));
   L.append(segOption('Grafica', [['Alta', 'high'], ['Leggera', 'low']], settings.quality, (v) => { settings.quality = v; renderer.quality = v; renderer.resize(); }));
+  L.append(segOption('Fotogrammi', [['60 al secondo', '60'], ['Massimi', 'max']], settings.fps, (v) => (settings.fps = v)));
+  const fpsNote = document.createElement('p');
+  fpsNote.className = 'sub'; fpsNote.style.cssText = 'margin:-4px 0 0;font-size:13px';
+  fpsNote.textContent = 'Conta solo sugli schermi a 120 Hz o più: con 60 il telefono scalda meno e la batteria dura di più.';
+  L.append(fpsNote);
   const reset = document.createElement('button');
   reset.className = 'btn small'; reset.innerHTML = '<span>Cancella record e fantasmi</span>';
   reset.addEventListener('click', () => {
@@ -698,9 +703,17 @@ function drawInterpolated(race, draw) {
   }
 }
 
+// Fotogrammi: sugli schermi a 120 Hz (o più) con l'opzione "60 al secondo" si disegna un fotogramma sì
+// e uno no: 60 al secondo con ritmo regolare, metà lavoro per processore e scheda grafica (meno calore).
+// La frequenza dello schermo si stima dagli intervalli tra le chiamate del browser; se il dispositivo non
+// regge i 120 Hz gli intervalli si allungano e non si salta più nulla.
+let rafLast = 0, hz = 60, odd = false;
 // pannello di diagnosi (?fps): misura quanto lavora il gioco a ogni fotogramma
 function frame(now) {
   requestAnimationFrame(frame);
+  const iv = now - rafLast; rafLast = now;
+  if (iv > 3 && iv < 50) hz += (1000 / iv - hz) * 0.1;
+  if (settings.fps === '60' && hz > 100) { odd = !odd; if (odd) return; } else odd = false;
   if (!diag.on) return tick(now);
   const t0 = performance.now(), interval = now - last;
   tick(now);
