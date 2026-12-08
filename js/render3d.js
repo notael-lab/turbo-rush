@@ -224,10 +224,9 @@ function umbrellaG(g, d) {
     g.tri([d.x, d.y, 31], [d.x + Math.cos(a0) * r, d.y + Math.sin(a0) * r, 22], [d.x + Math.cos(a1) * r, d.y + Math.sin(a1) * r, 22], cols[k % 2], cols[k % 2], cols[k % 2], [Math.cos(am) * 0.4, Math.sin(am) * 0.4, 1]);
   }
 }
-function flagG(g, d) {
-  g.cyl(d.x, d.y, 1.4, 1.1, 0, 42, 4, '#d0d0d0');
-  const a = -0.6, ca = Math.cos(a), sa = Math.sin(a), col = ['#e63946', '#ffb703', '#2a9d8f'][Math.floor(d.v * 3)];
-  g.quad([d.x, d.y, 41], [d.x + ca * 30, d.y + sa * 30, 39], [d.x + ca * 30, d.y + sa * 30, 26], [d.x, d.y, 27], col, [-sa, ca, 0]);
+function flagG(g, d, B) {
+  g.cyl(d.x, d.y, 1.4, 1.1, 0, 44, 4, '#d0d0d0');
+  B.flags.push(d.x, d.y, d.v); // il drappo sventola (vedi buildLife)
 }
 function lampG(g, d, B) {
   const ax = d.ax ?? 0, ay = d.ay ?? 0, ex = d.x + ax * 30, ey = d.y + ay * 30;
@@ -236,7 +235,7 @@ function lampG(g, d, B) {
   g.box(ex, ey, 9, 6, Math.atan2(ay, ax), 41.5, 44.5, '!#ffe2a0', '#3b3e46');
   if (B.night) B.glow.push(ex, ey, 42, 34, 1, 0.82, 0.55);
 }
-function standG(g, d) {
+function standG(g, d, B) {
   const rows = 4, dep = d.h / rows, sd = d.side, hw = d.w / 2, yf = -sd * d.h / 2;
   const L = (lx, ly) => local(d, lx, ly), r = rng(Math.floor(d.v * 1e6) + 1);
   const nrm = (lx, ly) => { const c = Math.cos(d.rot), s = Math.sin(d.rot); return [lx * c - ly * s, lx * s + ly * c, 0]; };
@@ -246,10 +245,11 @@ function standG(g, d) {
     const a = L(-hw, ya), b = L(hw, ya), c = L(hw, yb), e = L(-hw, yb);
     g.quad([a[0], a[1], prevZ], [b[0], b[1], prevZ], [b[0], b[1], z], [a[0], a[1], z], shade('#8a939b', -0.05 * k), nrm(0, -sd));
     g.quad([a[0], a[1], z], [b[0], b[1], z], [c[0], c[1], z], [e[0], e[1], z], k % 2 ? '#c8ced4' : '#b5bcc3', [0, 0, 1]);
+    // tifosi: figure animate a parte (saltano), vedi buildLife
     for (let x = -hw + 7; x < hw - 5; x += 8) {
       if (r() > 0.82) continue;
       const [px, py] = L(x + (r() - 0.5) * 2, ya + sd * dep * 0.5);
-      g.box(px, py, 3.4, 3.4, d.rot, z, z + 5.5, PEOPLE[Math.floor(r() * PEOPLE.length)], '#e0b48c');
+      B.people.push(px, py, z, r() * TAU, Math.floor(r() * PEOPLE.length));
     }
     prevZ = z;
   }
@@ -459,10 +459,14 @@ function craneG(g, o) {
   { const [ax, ay] = P(-130, 0), [bx, by] = P(360, 0); g.beam(ax, ay, bx, by, 20, h - 6, h, col); }
   for (const lx of [-51, 51]) { const [ax, ay] = P(lx, -44), [bx, by] = P(lx, 44); g.beam(ax, ay, bx, by, 10, h - 10, h - 4, shade(col, -0.3)); }
   { const [px, py] = P(-95, 0); g.box(px, py, 50, 32, o.rot, h, h + 16, '#f2c230', '#e0b020'); }
-  const tr = 120 + 170 * Math.sin(o.v * 6), [cx, cy] = P(tr, 0);
-  g.box(cx, cy, 24, 28, o.rot, h - 8, h + 3, '#333333', '#444444');
-  g.cyl(cx, cy, 0.8, 0.8, 50, h - 8, 3, '#222222');
-  g.box(cx, cy, 20, 84, o.rot, 44, 50, '#f2c230', '#f7d44a');
+  // carrello, cavo e pinza si muovono lungo il braccio (vedi buildLife)
+}
+function trolleyG(h) {
+  const g = new Geo();
+  g.box(0, 0, 24, 28, 0, h - 8, h + 3, '#333333', '#444444');
+  g.cyl(-3, 0, 0.8, 0.8, 50, h - 8, 3, '#222222'); g.cyl(3, 0, 0.8, 0.8, 50, h - 8, 3, '#222222');
+  g.box(0, 0, 20, 84, 0, 44, 50, '#f2c230', '#f7d44a');
+  return g;
 }
 function floodG(g, o, B) {
   g.cyl(o.x, o.y, 3.5, 2.8, 0, o.h, 6, '#8d949c');
@@ -609,6 +613,103 @@ void main() {
   #include <fog_fragment>
 }`;
 
+// pubblico: una figura (busto, testa, capelli) ripetuta per ogni tifoso; il salto si calcola nella GPU
+const CROWD_VS = `
+#include <fog_pars_vertex>
+attribute float lum; attribute float part; attribute vec4 ip; attribute vec4 ic;
+uniform float time; uniform vec3 tint; uniform vec3 skin0; uniform vec3 skin1; uniform vec3 skin2;
+varying vec3 vC;
+void main() {
+  float j = max(0.0, sin(time * 6.0 + ip.w * 4.0) - 0.78) * 16.0;
+  vec3 sk = ic.a < 0.5 ? skin0 : ic.a < 1.5 ? skin1 : skin2;
+  vec3 hair = mix(vec3(0.015, 0.01, 0.008), vec3(0.32, 0.2, 0.07), fract(ip.w * 3.7));
+  vec3 c = part < 0.5 ? ic.rgb : part < 1.5 ? sk : hair;
+  vC = c * lum * tint;
+  vec4 mvPosition = modelViewMatrix * vec4(position + vec3(ip.x, ip.y + j, ip.z), 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`;
+const CROWD_FS = `
+#include <fog_pars_fragment>
+varying vec3 vC;
+void main() {
+  gl_FragColor = vec4(vC, 1.0);
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}`;
+// bandiere: il drappo gira attorno all'asta e un'onda lo percorre (come nel 2D)
+const FLAG_VS = `
+#include <fog_pars_vertex>
+attribute vec3 ip; attribute vec3 ic;
+uniform float time; uniform vec3 tint; uniform vec2 sun;
+varying vec3 vC;
+void main() {
+  float a = -0.6 + sin(time * 3.0 + ip.z * 10.0) * 0.15, u = position.x / 30.0, ph = time * 8.0 + ip.z * 9.0 - u * 4.0;
+  float w = sin(ph) * 4.0 * u, ca = cos(a), sa = sin(a);
+  vec3 p = vec3(ip.x + ca * position.x - sa * w, position.y - u * 1.5, ip.y + sa * position.x + ca * w);
+  float k = 0.6 + 0.46 * abs(-sa * sun.x + ca * sun.y) + 0.1 * cos(ph);
+  vC = ic * pow(clamp(k, 0.0, 1.2), 2.2) * tint;
+  vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`;
+// colori con la sola luce del sole cotta (senza tinta notturna): per le parti illuminate dalle luci di three.js
+function flatLight(fn) {
+  const s = { amb: LIGHT.amb, dif: LIGHT.dif, tint: LIGHT.tint };
+  LIGHT.amb = 1; LIGHT.dif = 0; LIGHT.tint = ONE;
+  try { return fn(); } finally { Object.assign(LIGHT, s); }
+}
+let CROWD_BASE = null;
+function crowdBase() {
+  if (CROWD_BASE) return CROWD_BASE;
+  const save = LIGHT.tint; LIGHT.tint = ONE;
+  const g = new Geo();
+  g.box(0, 0, 4.6, 4.6, 0, 0, 8.6, '#ffffff', '#ffffff'); const nb = g.p.length / 3;
+  g.box(0, 0, 3.2, 3.2, 0, 8.6, 11.8, '#ffffff', '#ffffff');
+  LIGHT.tint = save;
+  const n = g.p.length / 3, part = new Float32Array(n), lum = new Float32Array(n);
+  for (let i = 0; i < n; i++) { part[i] = i < nb ? 0 : i >= n - 6 ? 2 : 1; lum[i] = g.c[i * 3]; } // gli ultimi 6 vertici: sommità della testa
+  return (CROWD_BASE = { pos: new Float32Array(g.p), lum, part });
+}
+// involucro del dirigibile: la scritta corre lungo i fianchi (u = giro attorno all'asse, v = da prua a poppa)
+function blimpCanvas() {
+  const c = cv(512, 512), g = c.getContext('2d');
+  g.fillStyle = '#eef1f4'; g.fillRect(0, 0, 512, 512);
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, 60, 512); g.fillRect(452, 0, 60, 512);
+  g.fillStyle = '#ff2d55'; g.fillRect(170, 70, 7, 372); g.fillRect(335, 70, 7, 372);
+  g.font = '64px "Russo One", Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const [u, rot] of [[128, -Math.PI / 2], [384, Math.PI / 2]]) {
+    g.save(); g.translate(u, 256); g.rotate(rot); g.scale(0.62, 1);
+    g.fillStyle = '#ff2d55'; g.fillText('TURBO RUSH', 0, 2);
+    g.restore();
+  }
+  return c;
+}
+// ombre delle nuvole (come nel 2D): 4 nuvole su un periodo di CLOUD_P unità, ripetibile senza giunture
+const CLOUD_P = 3400;
+function cloudCanvas(sprite) {
+  const N = 512, k = N / CLOUD_P, c = cv(N, N), g = c.getContext('2d');
+  for (let i = 0; i < 4; i++) {
+    const sz = (700 + ((i * 397) % 600)) * k, x = ((i * 1291) % CLOUD_P) * k, y = ((i * 2113) % CLOUD_P) * k;
+    for (const ox of [-N, 0, N]) for (const oy of [-N, 0, N]) g.drawImage(sprite, x + ox - sz / 2, y + oy - sz * 0.35, sz, sz * 0.7);
+  }
+  return c;
+}
+// rotolacampo: anelli di rami intrecciati
+function weedGeo() {
+  const r = rng(91), pos = [], nrm = [];
+  for (let k = 0; k < 6; k++) {
+    const t = new THREE.TorusGeometry(0.7 + r() * 0.3, 0.1, 3, 12).toNonIndexed();
+    t.rotateX(r() * TAU); t.rotateY(r() * TAU); t.rotateZ(r() * TAU);
+    pos.push(...t.attributes.position.array); nrm.push(...t.attributes.normal.array);
+    t.dispose();
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.computeBoundingSphere();
+  return g;
+}
+
 // tasselli di terreno: piano 1×1 disteso (scalato alla dimensione del tassello)
 const PLANE = (() => { const g = new THREE.PlaneGeometry(1, 1); g.rotateX(-Math.PI / 2); return g; })();
 const MAXP = 700;
@@ -650,6 +751,19 @@ export class Renderer3D {
     this.skidMesh = new THREE.Mesh(this.skidGeo, this.skidMat); this.skidMesh.frustumCulled = false; this.skidMesh.renderOrder = 1;
     this.scene.add(this.skidMesh);
     this.skidN = 0; this.skidHead = NaN;
+    // ombre morbide che si muovono (uccelli, dirigibile, rotolacampo): quadrilateri sul terreno
+    this.blobMax = 48;
+    const bg = new THREE.BufferGeometry(), buv = new Float32Array(this.blobMax * 12);
+    for (let i = 0; i < this.blobMax; i++) buv.set([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1], i * 12);
+    this.blobPos = new Float32Array(this.blobMax * 18); this.blobCol = new Float32Array(this.blobMax * 24);
+    bg.setAttribute('position', new THREE.BufferAttribute(this.blobPos, 3).setUsage(THREE.DynamicDrawUsage));
+    bg.setAttribute('color', new THREE.BufferAttribute(this.blobCol, 4).setUsage(THREE.DynamicDrawUsage));
+    bg.setAttribute('uv', new THREE.BufferAttribute(buv, 2));
+    bg.setDrawRange(0, 0);
+    this.blobGeo = bg; this.blobN = 0;
+    this.blobMesh = new THREE.Mesh(bg, new THREE.MeshBasicMaterial({ map: this.glowTex, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    this.blobMesh.frustumCulled = false; this.blobMesh.renderOrder = 1;
+    this.scene.add(this.blobMesh);
     canvas.addEventListener('webglcontextrestored', () => this.clearTiles());
     this.resize();
   }
@@ -734,14 +848,14 @@ export class Renderer3D {
     ctx.setTransform(k, 0, 0, k, -x0 * k, -y0 * k);
     r2.view = { x0: x0 - 40, y0: y0 - 40, x1: x1 + 40, y1: y1 + 40 };
     r2.cam.x = (x0 + x1) / 2; r2.cam.y = (y0 + y1) / 2;
-    const parked = sc.sc.parked, items = tr.items;
-    sc.sc.parked = [];
+    const parked = sc.sc.parked, items = tr.items, crowds = sc.crowds;
+    sc.sc.parked = []; sc.crowds = []; // auto parcheggiate e pubblico sono oggetti 3D
     sc.ground(ctx);
     sc.drawTrack(ctx, r2.road, r2.walls);
     tr.items = items.filter((it) => it.type === 'oil' || it.type === 'mud'); r2.drawItems(ctx); tr.items = items;
     if (this.race) r2.drawGrid(ctx, this.race);
     sc.lowPass(ctx, 0);
-    sc.sc.parked = parked;
+    sc.sc.parked = parked; sc.crowds = crowds;
     if (this.night) {
       // oscurità con i cerchi di luce dei lampioni (come il 2D, ma fissata nel terreno)
       const n = this.nightCv, nc = n.getContext('2d');
@@ -866,7 +980,7 @@ export class Renderer3D {
   buildScenery() {
     const r2 = this.r2, sc = r2.sc, id = this.id;
     const ch = new Chunks();
-    const B = { at: (x, y, uv) => ch.at(x, y, uv), night: this.night, snow: id === 'snow', id, glow: [], blink: [], neon: [], lava: [] };
+    const B = { at: (x, y, uv) => ch.at(x, y, uv), night: this.night, snow: id === 'snow', id, glow: [], blink: [], neon: [], lava: [], people: [], cranes: [], flags: [] };
     this.boats = []; this.boards = []; this.dyn = [];
     for (const it of sc.tall) {
       const o = it.o, g = B.at(o.x, o.y);
@@ -876,9 +990,9 @@ export class Renderer3D {
         case 'palm': palmG(g, o); break;
         case 'cactus': cactusG(g, o); break;
         case 'umbrella': umbrellaG(g, o); break;
-        case 'flag': flagG(g, o); break;
+        case 'flag': flagG(g, o, B); break;
         case 'lamp': lampG(g, o, B); break;
-        case 'stand': standG(g, o); break;
+        case 'stand': standG(g, o, B); break;
         case 'box': boxG(B, o); break;
         case 'mesa': mesaG(g, o); break;
         case 'cone': coneG(g, o, B); break;
@@ -886,7 +1000,7 @@ export class Renderer3D {
         case 'solid': solidG(g, o); break;
         case 'spire': spireG(g, o); break;
         case 'ship': shipG(B, o); break;
-        case 'crane': craneG(g, o); break;
+        case 'crane': craneG(g, o); B.cranes.push(o); break;
         case 'flood': floodG(g, o, B); break;
         case 'tank': tankG(g, o); break;
         case 'board': boardG(g, o); this.boardFace(o); break;
@@ -897,6 +1011,7 @@ export class Renderer3D {
     }
     for (const c of sc.sc.parked) parkedG(B.at(c.x, c.y), c);
     for (const m of ch.meshes(this.matV, this.matWin)) this.world.add(m);
+    this.buildLife(B.people, B.cranes, B.flags);
     // acqua: onde che scorrono sopra mare, porto e laghi dipinti nel terreno
     this.waveTex = null;
     const water = this.track.scene.areas.filter((a) => a.kind === 'sea' || a.kind === 'harbor' || a.kind === 'lake' || a.kind === 'oasis');
@@ -1008,6 +1123,235 @@ export class Renderer3D {
       }
     }
     const m = g.mesh(this.matV); if (m) this.world.add(m);
+  }
+
+  /* ---------- vita: pubblico, gru, uccelli, dirigibile, nuvole, rotolacampo ---------- */
+  buildLife(people, cranes, flags) {
+    const sc = this.track.scene, tr = this.track, s = tr.s, N = tr.N;
+    // pubblico a bordo pista (nel 2D era dipinto nel terreno): recinzione e tifosi in piedi
+    const fence = new Chunks();
+    for (const c of sc.crowds) {
+      const r = rng(Math.floor(c.v * 1e6) + 1), d = c.side * (c.o0 - 4);
+      for (let q = 0; q < c.len; q++) {
+        const p = s[(c.a + q) % N];
+        for (let o = c.o0 + 5; o < c.o1 - 3; o += 8.5) for (let t = 0; t < 2; t++) {
+          if (r() < 0.12) continue;
+          const lat = c.side * (o + (r() - 0.5) * 4), tt = (t - 0.5) * 8 + (r() - 0.5) * 3;
+          people.push(p.x + p.nx * lat + p.tx * tt, p.y + p.ny * lat + p.ty * tt, 0, r() * TAU, Math.floor(r() * PEOPLE.length));
+        }
+        if (q === c.len - 1) break;
+        const p2 = s[(c.a + q + 1) % N], ax = p.x + p.nx * d, ay = p.y + p.ny * d, bx = p2.x + p2.nx * d, by = p2.y + p2.ny * d, g = fence.at(ax, ay);
+        for (const [z0, z1] of [[9.6, 11], [4.6, 5.6]]) g.quad([ax, ay, z0], [bx, by, z0], [bx, by, z1], [ax, ay, z1], '#62666c', [p.nx * -c.side, p.ny * -c.side, 0]);
+        if (q % 3 === 0) g.cyl(ax, ay, 0.9, 0.9, 0, 11.5, 4, '#45484d');
+      }
+    }
+    for (const m of fence.meshes(this.matV)) this.world.add(m);
+    this.crowdMat = null;
+    if (people.length) {
+      const base = crowdBase(), lt = LIGHT.tint.map(toLin);
+      const mat = (this.crowdMat = new THREE.ShaderMaterial({
+        uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), time: { value: 0 }, tint: { value: new THREE.Vector3(...lt) }, skin0: { value: new THREE.Vector3(...linOf('#f0c8a0')) }, skin1: { value: new THREE.Vector3(...linOf('#c9925f')) }, skin2: { value: new THREE.Vector3(...linOf('#7a4e2d')) } },
+        vertexShader: CROWD_VS, fragmentShader: CROWD_FS, fog: true,
+      }));
+      // a gruppi per zona, così la GPU salta quelli fuori dall'inquadratura
+      const cells = new Map(), CS = 1100;
+      for (let i = 0; i < people.length; i += 5) {
+        const k = Math.floor(people[i] / CS) * 4099 + Math.floor(people[i + 1] / CS);
+        let a = cells.get(k); if (!a) cells.set(k, (a = [])); a.push(i);
+      }
+      const R = rng(57), cols = PEOPLE.map(linOf);
+      for (const idx of cells.values()) {
+        const n = idx.length, ip = new Float32Array(n * 4), ic = new Float32Array(n * 4);
+        let cx = 0, cy = 0;
+        idx.forEach((i, k) => {
+          const c = cols[people[i + 4]];
+          ip.set([people[i], people[i + 2], people[i + 1], people[i + 3]], k * 4); ic.set([c[0], c[1], c[2], Math.floor(R() * 3)], k * 4);
+          cx += people[i]; cy += people[i + 1];
+        });
+        cx /= n; cy /= n;
+        let rad = 0; for (const i of idx) rad = Math.max(rad, Math.hypot(people[i] - cx, people[i + 1] - cy));
+        const g = new THREE.InstancedBufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(base.pos, 3)); g.setAttribute('lum', new THREE.BufferAttribute(base.lum, 1)); g.setAttribute('part', new THREE.BufferAttribute(base.part, 1));
+        g.setAttribute('ip', new THREE.InstancedBufferAttribute(ip, 4)); g.setAttribute('ic', new THREE.InstancedBufferAttribute(ic, 4));
+        g.instanceCount = n;
+        g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, 30, cy), rad + 40);
+        this.world.add(new THREE.Mesh(g, mat));
+      }
+    }
+    // bandiere: un drappo a 6 strisce che ruota attorno all'asta e ondeggia (tutto nella GPU)
+    this.flagMat = null;
+    if (flags.length) {
+      const n = flags.length / 3, ip = new Float32Array(n * 3), ic = new Float32Array(n * 3), cols = ['#e63946', '#ffb703', '#2a9d8f'].map(linOf);
+      for (let k = 0; k < n; k++) { const v = flags[k * 3 + 2]; ip.set([flags[k * 3], flags[k * 3 + 1], v], k * 3); ic.set(cols[Math.min(2, Math.floor(v * 3))], k * 3); }
+      const pos = [];
+      for (let c = 0; c < 6; c++) { const x0 = c * 5, x1 = x0 + 5; pos.push(x0, 27, 0, x1, 27, 0, x1, 42, 0, x0, 27, 0, x1, 42, 0, x0, 42, 0); }
+      const g = new THREE.InstancedBufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('ip', new THREE.InstancedBufferAttribute(ip, 3)); g.setAttribute('ic', new THREE.InstancedBufferAttribute(ic, 3));
+      g.instanceCount = n;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let k = 0; k < n; k++) { x0 = Math.min(x0, flags[k * 3]); x1 = Math.max(x1, flags[k * 3]); y0 = Math.min(y0, flags[k * 3 + 1]); y1 = Math.max(y1, flags[k * 3 + 1]); }
+      g.boundingSphere = new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, 30, (y0 + y1) / 2), Math.hypot(x1 - x0, y1 - y0) / 2 + 40);
+      const lt = LIGHT.tint.map(toLin);
+      this.flagMat = new THREE.ShaderMaterial({
+        uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), time: { value: 0 }, tint: { value: new THREE.Vector3(...lt) }, sun: { value: new THREE.Vector2(SUN[0], SUN[1]) } },
+        vertexShader: FLAG_VS, fragmentShader: CROWD_FS, fog: true, side: THREE.DoubleSide,
+      });
+      this.world.add(new THREE.Mesh(g, this.flagMat));
+    }
+    // gru del porto: il carrello scorre avanti e indietro lungo il braccio
+    this.cranes = cranes.map((o) => { const m = trolleyG(o.h).mesh(this.matV); m.rotation.y = -o.rot; this.world.add(m); return { m, o }; });
+    // uccelli: due stormi (o due avvoltoi che girano in tondo), geometria aggiornata a ogni fotogramma
+    this.birds = null;
+    if (sc.birds) {
+      const kind = sc.birds.kind, per = kind === 'vulture' ? 1 : sc.birds.n, n = per * 2, V = 24;
+      const g = new THREE.BufferGeometry(), pos = new Float32Array(n * V * 3), col = new Float32Array(n * V * 3);
+      const main = { gull: '#ffffff', bird: '#2b2b2b', crow: '#141414', vulture: '#3a2a22' }[kind], tip = kind === 'gull' ? '#3a3d42' : kind === 'vulture' ? '#1c1410' : main;
+      const body = kind === 'gull' ? '#e8ebee' : shade(main, 0.1);
+      const tc = new Array(3);
+      for (let b = 0; b < n; b++) for (let v = 0; v < V; v++) {
+        const c = v < 6 ? body : (v >= 12 && v < 15) || v >= 21 ? tip : main; // vertici: corpo 0-5, ala 6-14 e 15-23 (punta: ultimo triangolo)
+        lit(c, 0, 0, 1, tc, 0); col.set(tc, (b * V + v) * 3);
+      }
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      const m = new THREE.Mesh(g, this.matV); m.frustumCulled = false;
+      this.world.add(m);
+      this.birds = { m, g, pos, kind, per, big: kind === 'vulture' ? 1.8 : kind === 'gull' ? 1.2 : 1, v: sc.birds.v };
+    }
+    // dirigibile sopra lo stadio
+    this.blimp = null;
+    if (sc.blimp) {
+      const grp = new THREE.Group();
+      const hullG = new THREE.SphereGeometry(1, 28, 16); hullG.rotateZ(-Math.PI / 2);
+      const hull = new THREE.Mesh(hullG, new THREE.MeshLambertMaterial({ map: tex(blimpCanvas()) }));
+      hull.scale.set(90, 28, 28); grp.add(hull);
+      const parts = flatLight(() => {
+        const g = new Geo();
+        g.box(-80, 0, 26, 2.4, 0, 8, 40, '#d62844', '#d62844'); g.box(-80, 0, 26, 2.4, 0, -40, -8, '#d62844', '#d62844');
+        g.box(-80, 24, 26, 32, 0, -1.2, 1.2, '#c9d0d7', '#c9d0d7'); g.box(-80, -24, 26, 32, 0, -1.2, 1.2, '#c9d0d7', '#c9d0d7');
+        g.box(12, 0, 30, 11, 0, -35, -24, '#59616a', '#6b737c', 0.9);
+        return g;
+      });
+      const pm = parts.mesh(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+      pm.geometry.computeVertexNormals(); grp.add(pm);
+      grp.scale.setScalar(0.75);
+      this.world.add(grp);
+      this.blimp = { grp, B: sc.blimp };
+    }
+    // ombre delle nuvole che scorrono col vento (di giorno)
+    this.clouds = null;
+    if (!this.night) {
+      const t = tex(cloudCanvas(this.r2.sc.cloud || lightSprite()), false); t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      const S = CLOUD_P * 2, g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute([-S / 2, 0, -S / 2, S / 2, 0, -S / 2, S / 2, 0, S / 2, -S / 2, 0, -S / 2, S / 2, 0, S / 2, -S / 2, 0, S / 2], 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 2, 2, 0, 0, 2, 2, 0, 2], 2));
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, opacity: this.id === 'volcano' ? 0.32 : 0.2, side: THREE.DoubleSide }));
+      m.frustumCulled = false; m.renderOrder = 1;
+      this.world.add(m);
+      this.clouds = { m, t, S };
+    }
+    // rotolacampo nel canyon
+    this.weeds = null;
+    if (this.id === 'desert') {
+      const g = weedGeo(), mat = new THREE.MeshLambertMaterial({ color: '#a88550' });
+      this.weeds = { g, mat, list: [] };
+    }
+  }
+  blob(x, y, a, hx, hy, alpha) {
+    if (this.blobN >= this.blobMax) return;
+    const c = Math.cos(a), s = Math.sin(a), P = this.blobPos, o = this.blobN * 18, h = 0.9;
+    const X = (lx, ly) => x + lx * c - ly * s, Y = (lx, ly) => y + lx * s + ly * c;
+    const q = [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, -hy], [hx, hy], [-hx, hy]];
+    for (let k = 0; k < 6; k++) { P[o + k * 3] = X(q[k][0], q[k][1]); P[o + k * 3 + 1] = h; P[o + k * 3 + 2] = Y(q[k][0], q[k][1]); }
+    const C = this.blobCol, oc = this.blobN * 24;
+    for (let k = 0; k < 6; k++) { C[oc + k * 4] = 0; C[oc + k * 4 + 1] = 0; C[oc + k * 4 + 2] = 0; C[oc + k * 4 + 3] = alpha; }
+    this.blobN++;
+  }
+  updateLife(dt) {
+    const t = this.time, hq = this.quality === 'high', cx = this.cam.x, cy = this.cam.y;
+    this.blobN = 0;
+    if (this.crowdMat) this.crowdMat.uniforms.time.value = t;
+    if (this.flagMat) this.flagMat.uniforms.time.value = t;
+    for (const { m, o } of this.cranes) {
+      const tr = 120 + 170 * Math.sin(t * 0.25 + o.v * 6), [x, y] = local(o, tr, 0);
+      m.position.set(x, 0, y);
+    }
+    const Bd = this.birds;
+    if (Bd) {
+      Bd.m.visible = hq;
+      if (hq) {
+        const P = Bd.pos, Pd = 2600, h = 200, big = Bd.big, vult = Bd.kind === 'vulture';
+        let o = 0;
+        for (let f = 0; f < 2; f++) {
+          let fx, fy, a;
+          if (vult) {
+            const ang = t * 0.25 + f * 3;
+            fx = cx - Pd / 2 + mod(f * 1300 + 400 - (cx - Pd / 2), Pd) + Math.cos(ang) * 160; fy = cy - Pd / 2 + mod(f * 900 + 300 - (cy - Pd / 2), Pd) + Math.sin(ang) * 160;
+            a = ang + Math.PI / 2;
+          } else {
+            a = -0.5 + f * 2.4 + Bd.v; const sp = 70;
+            fx = cx - Pd / 2 + mod(f * 1500 + Math.cos(a) * sp * t - (cx - Pd / 2), Pd); fy = cy - Pd / 2 + mod(f * 700 + Math.sin(a) * sp * t - (cy - Pd / 2), Pd);
+          }
+          const ca = Math.cos(a), sa = Math.sin(a);
+          for (let i = 0; i < Bd.per; i++) {
+            const row = Math.ceil(i / 2), sd = i % 2 ? 1 : -1;
+            const bx = fx - ca * row * 26 - sa * sd * row * 22, by = fy - sa * row * 26 + ca * sd * row * 22, bh = h + Math.sin(t * 0.7 + i * 2.1 + f) * 6;
+            const fl = Math.sin(t * (vult ? 2 : 9) + i * 1.7) * (vult ? 0.35 : 1);
+            // punti in coordinate locali (avanti, destra, su) → mondo
+            const W = (lx, ly, lz) => { P[o++] = bx + (lx * ca - ly * sa) * big; P[o++] = bh + lz * big; P[o++] = by + (lx * sa + ly * ca) * big; };
+            W(6, 0, 0); W(1, 2, 0.4); W(-5, 0, 0); W(6, 0, 0); W(-5, 0, 0); W(1, -2, 0.4); // corpo
+            for (const s of [1, -1]) {
+              const ze = fl * 2.2, zt = fl * 5;
+              W(2.5, s * 1.5, 0.3); W(-1.5, s * 1.5, 0.3); W(-1.8, s * 6, ze);
+              W(2.5, s * 1.5, 0.3); W(-1.8, s * 6, ze); W(1.2, s * 6, ze);
+              W(1.2, s * 6, ze); W(-1.8, s * 6, ze); W(-3.5, s * 11.5, zt);
+            }
+            this.blob(bx + SX * bh, by + SY * bh, a, 6 * big, 9 * big, 0.14);
+          }
+        }
+        Bd.g.attributes.position.needsUpdate = true;
+      }
+    }
+    if (this.blimp) {
+      // più basso che nel 2D: la camera è a ~400 e guarda in giù, a 300 si vedrebbe solo quando le passa sotto
+      const { grp, B } = this.blimp, ang = t * 0.045, h = 235;
+      const x = B.cx + Math.cos(ang) * B.rx, y = B.cy + Math.sin(ang) * B.ry, a = Math.atan2(Math.cos(ang) * B.ry, -Math.sin(ang) * B.rx);
+      grp.position.set(x, h + Math.sin(t * 0.4) * 4, y); grp.rotation.set(0, -a, Math.sin(t * 0.3) * 0.02);
+      this.blob(x + SX * h, y + SY * h, a, 76, 26, 0.2);
+    }
+    const C = this.clouds;
+    if (C) {
+      C.m.visible = hq;
+      const [wx, wy] = this.track.scene.wind;
+      C.m.position.set(cx, 0.7, cy);
+      C.t.offset.set(mod((cx - C.S / 2 - wx * 0.7 * t) / CLOUD_P, 1), mod((cy - C.S / 2 - wy * 0.7 * t) / CLOUD_P, 1));
+    }
+    const Wd = this.weeds;
+    if (Wd) {
+      const [wx, wy] = this.track.scene.wind, wl = Math.hypot(wx, wy) || 1, dx = wx / wl, dy = wy / wl, L = Wd.list;
+      if (hq && dt > 0 && L.length < 3 && Math.random() < dt * 0.6) {
+        const lat = (Math.random() - 0.5) * 900, back = 650 + Math.random() * 200;
+        const m = new THREE.Mesh(Wd.g, Wd.mat), r = 12 + Math.random() * 7;
+        m.scale.setScalar(r); this.world.add(m);
+        L.push({ m, x: cx - dx * back - dy * lat, y: cy - dy * back + dx * lat, r, sp: 1.6 + Math.random() * 1.4, ph: Math.random() * 9, roll: 0 });
+      }
+      for (let i = L.length - 1; i >= 0; i--) {
+        const w = L[i];
+        w.ph += dt;
+        const vx = wx * w.sp, vy = (wy + Math.sin(w.ph * 2) * 30) * w.sp * 0.5, sp = Math.hypot(vx, vy) || 1;
+        w.x += vx * dt; w.y += vy * dt; w.roll += (sp * dt) / w.r;
+        const ahead = (w.x - cx) * dx + (w.y - cy) * dy;
+        if (!hq || ahead > 900 || Math.hypot(w.x - cx, w.y - cy) > 1400) { this.world.remove(w.m); L.splice(i, 1); continue; }
+        const hop = Math.abs(Math.sin(w.ph * 3)) * 9;
+        w.m.position.set(w.x, w.r + hop, w.y);
+        this.v3.set(vy / sp, 0, -vx / sp); w.m.quaternion.setFromAxisAngle(this.v3, w.roll);
+        this.blob(w.x + SX * (w.r + hop), w.y + SY * (w.r + hop), 0, w.r * 1.2, w.r * 1.2, 0.3);
+      }
+    }
+    const bg = this.blobGeo;
+    bg.setDrawRange(0, this.blobN * 6);
+    if (this.blobN) { bg.attributes.position.needsUpdate = true; bg.attributes.color.needsUpdate = true; }
   }
 
   /* ---------- auto ---------- */
@@ -1175,6 +1519,7 @@ export class Renderer3D {
     this.updateSkids();
     this.updateParts();
     this.updateDyn(race, dt);
+    this.updateLife(dt);
     this.gl.render(this.scene, this.camera);
   }
 
