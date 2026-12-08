@@ -26,6 +26,7 @@ function rr(ctx, x, y, w, h, r) {
 
 const SS = 6; // risoluzione dello sprite (pixel per unità)
 const PAD = 6;
+export const CAR_PAD = PAD;
 const spriteCache = new Map();
 // altezza della carrozzeria per tipo di auto (vista 3D)
 const BODY_H = { hatch: 12, gt: 9, muscle: 10, formula: 5, '4x4': 15, van: 19, kart: 3, buggy: 8 };
@@ -238,7 +239,7 @@ function paintCar(ctx, spec, color, accent) {
   }
 }
 
-function carSprite(spec, color, accent) {
+export function carSprite(spec, color, accent) {
   const key = spec.id + color + accent;
   let c = spriteCache.get(key);
   if (c) return c;

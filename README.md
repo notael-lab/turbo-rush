@@ -21,7 +21,7 @@ Versione identica a quella pubblicata (codice offuscato):
 - **Modalità**: Gioca subito (auto e pista casuali), Gara singola (1–5 giri, 3 livelli IA), Gran Premio (3 coppe a punti), Sfida fantasma (contro il tuo giro migliore salvato).
 - **8 circuiti** con temi e fondi diversi (asfalto, sterrato, ghiaccio, notte con fari) e ostacoli: pedane turbo, olio, fango, rocce; lo Stadio ha un incrocio a "otto".
 - **Scenari dettagliati** in pseudo-3D (parallasse): mare con onde e barche, mesa e rotolacampo nel deserto, città con isolati, finestre illuminate e neon, lago e torrente nella foresta, chalet e lago ghiacciato sotto la neve, tribune, maxischermo e dirigibile allo stadio, gru, navi e container al porto, vulcano con fiumi di lava. Cordoli solo in curva, vie di fuga in ghiaia, cartelloni, pubblico, semaforo di partenza, nuvole e meteo.
-- **Vista 3D (ramo `ambientazione-3d`)**: la camera prospettica è più bassa e legata all'area inquadrata, così edifici, alberi, tribune e rilievi mostrano i fianchi mentre la camera si muove. Muretti a bordo pista con facce in rilievo, auto con fiancate, colline/dune/montagne/cumuli a terrazze ombreggiate (con alberi sulle colline del bosco e pini sulle montagne), massi, pile di gomme, barili e casse solidi.
+- **Vista 3D (ramo `ambientazione-3d`)**: vero motore 3D (WebGL, [three.js](https://threejs.org)) con la camera alta e inclinata dietro l'auto, che ruota con lei. Il terreno (asfalto, cordoli, sabbia, acqua, ombre) lo dipinge il codice 2D a tasselli; muretti, palme, alberi, pini, colline, mesa, vulcano, edifici con finestre (accese di notte), tribune, gru, navi, cartelloni, portale di partenza e auto sono modelli 3D a facce piatte. Mare e laghi con onde animate, fari delle auto e lampioni di notte, fumo e meteo in 3D. Nelle Opzioni → **Vista** si torna alla visuale dall'alto.
 - **8 veicoli** con statistiche e 3 livree ciascuno.
 - **Comandi**: tastiera, gamepad (anche nei menu), touch con gas automatico.
 
@@ -36,6 +36,7 @@ Tenendo premuta l'icona (o col tasto destro) si aprono le scorciatoie *Gioca sub
 ## Struttura
 - `js/tracks.js` – circuiti (spline → campioni), temi, coppe
 - `js/scenery.js` – generazione dello scenario (dati puri) · `js/scenery-render.js` – disegno di terreno, acqua, oggetti 3D e meteo
+- `js/render3d.js` – motore 3D (camera inseguitrice, terreno a tasselli, modelli 3D) · `js/vendor/three.js` – three.js (licenza MIT), solo le parti usate: si rigenera con `npm run vendor`
 - `js/cars.js` – veicoli · `js/physics.js` – fisica a passo fisso 120 Hz · `js/ai.js` – piloti IA
 - `js/race.js` – giri, classifiche, registrazione/riproduzione fantasma
 - `js/render.js` – grafica · `js/audio.js` – suoni sintetizzati · `js/input.js` – comandi

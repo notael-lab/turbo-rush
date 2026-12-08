@@ -72,13 +72,27 @@ rmSync(DIST, { recursive: true, force: true });
 mkdirSync(d('js'), { recursive: true });
 mkdirSync(d('css'), { recursive: true });
 
-// 1) tutti i moduli in un unico script, minificato e poi offuscato (nome con hash del contenuto)
-const bundled = await esbuild({ entryPoints: [r('js/main.js')], bundle: true, format: 'iife', target: ['es2020'], minify: true, legalComments: 'none', write: false });
+// 1) three.js (motore 3D, licenza MIT): file a parte, solo minimizzato, con la sua licenza in testa.
+//    Offuscarlo lo appesantirebbe e rallenterebbe senza proteggere nulla di nostro.
+const vendorSrc = readFileSync(r('js/vendor/three.js'), 'utf8');
+const vendorLicense = vendorSrc.match(/^\/\*\*[\s\S]*?\*\//)[0].replace(/^\/\*\*/, '/*!');
+const vendor = await esbuild({ entryPoints: [r('js/vendor/three.js')], bundle: true, format: 'iife', globalName: 'TURBO_THREE', target: ['es2020'], minify: true, legalComments: 'none', write: false });
+const threeJs = vendorLicense + '\n' + vendor.outputFiles[0].text;
+const threeFile = `js/three.${hash(threeJs)}.js`;
+writeFileSync(d(threeFile), threeJs);
+// nel gioco, l'import di three.js diventa la variabile globale definita dal file qui sopra
+const threeGlobal = { name: 'three-globale', setup(b) {
+  b.onResolve({ filter: /vendor\/three\.js$/ }, () => ({ path: 'three', namespace: 'three-globale' }));
+  b.onLoad({ filter: /.*/, namespace: 'three-globale' }, () => ({ contents: 'module.exports = globalThis.TURBO_THREE;', loader: 'js' }));
+} };
+
+// 2) tutti i moduli del gioco in un unico script, minificato e poi offuscato (nome con hash del contenuto)
+const bundled = await esbuild({ entryPoints: [r('js/main.js')], bundle: true, format: 'iife', target: ['es2020'], minify: true, legalComments: 'none', write: false, plugins: [threeGlobal] });
 const app = BANNER + obfuscate(bundled.outputFiles[0].text, lock ? { domainLock: lock.list, domainLockRedirectUrl: lock.home } : {}) + '\n';
 const appFile = `js/app.${hash(app)}.js`;
 writeFileSync(d(appFile), app);
 
-// 2) CSS minificato (nome con hash)
+// 2b) CSS minificato (nome con hash)
 const css = (await transform(readFileSync(r('css/style.css'), 'utf8'), { loader: 'css', minify: true })).code;
 const cssFile = `css/style.${hash(css)}.css`;
 writeFileSync(d(cssFile), css);
@@ -86,7 +100,7 @@ writeFileSync(d(cssFile), css);
 // 3) pagina: script e foglio di stile della build
 let html = readFileSync(r('index.html'), 'utf8');
 const swap = (a, b) => { if (!html.includes(a)) throw new Error('index.html: non trovo ' + a); html = html.replace(a, b); };
-swap('<script type="module" src="js/main.js"></script>', `<script defer src="${appFile}"></script>`);
+swap('<script type="module" src="js/main.js"></script>', `<script defer src="${threeFile}"></script><script defer src="${appFile}"></script>`);
 swap('href="css/style.css"', `href="${cssFile}"`);
 writeFileSync(d('index.html'), html);
 
@@ -143,5 +157,5 @@ writeFileSync(d('sw.js'), BANNER + obfuscate(sw));
 
 const kb = (f) => (statSync(d(f)).size / 1024).toFixed(1);
 console.log(`dist/ pronto in ${Date.now() - t0} ms · versione ${version}`);
-console.log(`  ${appFile} ${kb(appFile)} KB · ${cssFile} ${kb(cssFile)} KB · sw.js ${kb('sw.js')} KB · ${precache.length} file offline`);
+console.log(`  ${threeFile} ${kb(threeFile)} KB · ${appFile} ${kb(appFile)} KB · ${cssFile} ${kb(cssFile)} KB · sw.js ${kb('sw.js')} KB · ${precache.length} file offline`);
 console.log(lock ? `  blocco di dominio: ${lock.list.join(', ')} → altrove rimanda a ${lock.home}` : '  blocco di dominio: no (build locale)');

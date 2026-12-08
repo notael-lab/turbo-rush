@@ -5,6 +5,7 @@ import { createRace, stepRace, resetCar, POINTS, ghostFromLap } from './race.js'
 import { DT, forwardSpeed } from './physics.js';
 import { makeAI, DIFFICULTY, aiControl } from './ai.js';
 import { Renderer, drawCar, drawTrackPreview } from './render.js';
+import { Renderer3D } from './render3d.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
 import { load, save, bestLap, ghostFor } from './storage.js';
@@ -19,14 +20,28 @@ const DRIVERS = ['Vortex', 'Luna', 'Rocco', 'Mika', 'Zara', 'Bruno', 'Kira', 'Da
 const FIELD = 6;
 
 const settings = Object.assign(
-  { sound: true, vibration: true, autoGas: true, touch: 'auto', steer: 'halves', quality: 'high', laps: 3, ghostLaps: 5, difficulty: 1, car: null, liveries: {}, races: 0 },
+  { sound: true, vibration: true, autoGas: true, touch: 'auto', steer: 'halves', quality: 'high', view: '3d', laps: 3, ghostLaps: 5, difficulty: 1, car: null, liveries: {}, races: 0 },
   load('settings', {}),
 );
 const saveSettings = () => save('settings', settings);
 
-const renderer = new Renderer($('#game'));
-diag.attach(renderer);
-renderer.quality = settings.quality; renderer.resize();
+// due motori grafici: 3D (WebGL, camera dietro l'auto) e la vista dall'alto 2D; il 3D usa il 2D per dipingere il terreno
+const renderer2d = new Renderer($('#game'));
+let renderer3d = null;
+try { renderer3d = new Renderer3D(renderer2d, $('#game3d')); } catch (e) { console.warn('WebGL non disponibile: vista dall\'alto', e); }
+let renderer = renderer2d;
+function applyView(v) {
+  const next = v === '3d' && renderer3d ? renderer3d : renderer2d;
+  const changed = next !== renderer;
+  renderer = next;
+  $('#game').style.display = renderer === renderer2d ? '' : 'none';
+  $('#game3d').style.display = renderer === renderer3d ? '' : 'none';
+  if (renderer === renderer3d) { renderer2d.c.width = renderer2d.c.height = 1; } // la tela 2D non serve: niente memoria sprecata
+  renderer.quality = settings.quality; renderer.resize();
+  diag.attach(renderer);
+  const r = app.race || app.attract;
+  if (changed && r) { renderer.setTrack(r.track); renderer.snap(app.race ? (r.player || r.cars[0]) : r.cars[app.attractFocus || 0]); }
+}
 const input = new Input();
 input.vibrate = settings.vibration;
 if (isTouch) input.lastDevice = 'touch';
@@ -35,6 +50,7 @@ const sound = new Sound();
 sound.enabled = settings.sound;
 
 const app = { screen: 'main', stack: [], race: null, paused: false, session: {}, gp: null, attract: null, attractT: 0, focusT: 0, cfg: null, resultsShown: false, hudCache: {} };
+applyView(settings.view);
 
 /* ---------------- Schermate e navigazione ---------------- */
 
@@ -605,6 +621,7 @@ function openOptions() {
   L.append(segOption('Sterzo touch', [['Metà schermo', 'halves'], ['Trascina', 'drag']], settings.steer, (v) => { settings.steer = v; steerNote.textContent = noteFor(v); updateTouchVisibility(); }));
   L.append(steerNote);
   L.append(segOption('Gas automatico (touch)', yn, settings.autoGas, (v) => { settings.autoGas = v; updateTouchVisibility(); }));
+  if (renderer3d) L.append(segOption('Vista', [['3D', '3d'], ["Dall'alto", '2d']], settings.view, (v) => { settings.view = v; applyView(v); }));
   L.append(segOption('Grafica', [['Alta', 'high'], ['Leggera', 'low']], settings.quality, (v) => { settings.quality = v; renderer.quality = v; renderer.resize(); }));
   const reset = document.createElement('button');
   reset.className = 'btn small'; reset.innerHTML = '<span>Cancella record e fantasmi</span>';
@@ -750,4 +767,4 @@ requestAnimationFrame(frame);
 const pwa = initPWA({ show, act, inRace: () => !!app.race });
 
 // esposto per i test automatici
-window.__turbo = { app, settings, input, renderer, sound, startRace, quickRace, pwa, autopilot: false };
+window.__turbo = { app, settings, input, get renderer() { return renderer; }, renderer2d, renderer3d, applyView, sound, startRace, quickRace, pwa, autopilot: false };

@@ -4,12 +4,16 @@
   "private": true,
   "license": "UNLICENSED",
   "type": "module",
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "vendor": "node three-vendor.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.24.2",
-    "javascript-obfuscator": "^4.1.1"
+    "javascript-obfuscator": "^4.1.1",
+    "three": "^0.187.0"
   }
 }
