@@ -772,6 +772,25 @@ window.addEventListener('resize', () => renderer.resize());
 window.addEventListener('orientationchange', () => [100, 300, 700].forEach((ms) => setTimeout(() => renderer.resize(), ms)));
 if (window.visualViewport) window.visualViewport.addEventListener('resize', () => renderer.resize());
 
+// iPhone: Safari ignora user-scalable=no e non sempre rispetta touch-action, così due dita che si muovono
+// (pizzico) o due tocchi veloci nello stesso punto (per esempio sulla stessa metà dello schermo per
+// sterzare) ingrandiscono tutta la pagina. Si bloccano i due gesti; se la pagina risulta comunque
+// ingrandita, i gesti tornano liberi (classe "zoomed") per poterla rimpicciolire con due dita.
+{
+  const vv = window.visualViewport;
+  const zoomed = () => !!vv && vv.scale > 1.01;
+  for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, (e) => { if (!zoomed()) e.preventDefault(); }, { passive: false });
+  let tap = { t: -1e9, x: 0, y: 0 };
+  document.addEventListener('touchend', (e) => {
+    const p = e.changedTouches[0];
+    if (!p) return;
+    // solo in gara: nei menu un secondo tocco veloce deve restare un clic (frecce, scelte)
+    if (document.body.classList.contains('racing') && !zoomed() && e.timeStamp - tap.t < 350 && Math.hypot(p.clientX - tap.x, p.clientY - tap.y) < 80) e.preventDefault();
+    tap = { t: e.timeStamp, x: p.clientX, y: p.clientY };
+  }, { passive: false });
+  if (vv) vv.addEventListener('resize', () => document.body.classList.toggle('zoomed', zoomed()));
+}
+
 startAttract();
 show('main', { push: false });
 requestAnimationFrame(frame);

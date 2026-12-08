@@ -22,6 +22,8 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--body); }
 body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; overscroll-behavior: none; }
+/* pagina ingrandita per errore (iPhone): si lasciano spostamento e pizzico per rimpicciolirla */
+body.zoomed, body.zoomed * { touch-action: manipulation !important; }
 button { font: inherit; color: inherit; }
 #game, #game3d { position: fixed; inset: 0; display: block; width: 100%; height: 100%; }
 
